@@ -93,11 +93,11 @@ function getTodayImpressions(impressionsData, now = new Date()) {
 }
 
 /**
- * "Ne diffuse pas" = < 10 impressions aujourd'hui.
+ * "Ne diffuse pas" = < 10 impressions aujourd'hui (null/absent = 0).
  * Exceptions :
  * - volume ≥100% (objectif atteint)
- * - volume on-track vs durée (écart ≤10 pts) → ex: 90% vol / 90% durée
- * - campagne terminée, démarrage < 1 jour, stats absentes
+ * - volume > 0 et on-track vs durée (écart ≤10 pts) → ex: 90% vol / 90% durée
+ * - campagne pas encore démarrée / déjà terminée
  * - avant 7h Paris (trop tôt pour des stats du jour)
  */
 function isCampaignNotDelivering(
@@ -108,21 +108,29 @@ function isCampaignNotDelivering(
     deliveryProgressPercent = 0,
     durationProgress = 0
 ) {
-    const todayImp = getTodayImpressions(impressionsData, now);
-    if (todayImp == null || todayImp >= MIN_DAILY_IMPRESSIONS) return false;
+    // Stats absentes (null) = 0 impression → live qui ne livre pas doit alerter
+    const todayImpRaw = getTodayImpressions(impressionsData, now);
+    const todayImp = todayImpRaw == null ? 0 : todayImpRaw;
+    if (todayImp >= MIN_DAILY_IMPRESSIONS) return false;
 
     // Objectif volume déjà atteint → pas de souci
     if (deliveryProgressPercent >= 100) return false;
 
-    // Volume en ligne avec la durée (ex: CoSpirit 90%/90%) → pas un vrai arrêt
-    if (durationProgress > 0 && deliveryProgressPercent >= durationProgress - 10) {
+    // Volume réel en ligne avec la durée (ex: 90%/90%) → pas un vrai arrêt
+    // Ne pas appliquer si volume = 0% (sinon J0/début de campagne est toujours "on-track")
+    if (
+        deliveryProgressPercent > 0 &&
+        durationProgress > 0 &&
+        deliveryProgressPercent >= durationProgress - 10
+    ) {
         return false;
     }
 
     // Durée terminée (jour de fin inclus)
     if (endDate && getDaysDiff(now, endDate) <= 0) return false;
 
-    if (!startDate || getDaysDiff(startDate, now) < 1) return false;
+    // Pas encore démarrée (J0 autorisé)
+    if (!startDate || getDaysDiff(startDate, now) < 0) return false;
 
     // Avant 7h Paris → trop tôt pour des stats du jour
     if (parisHour(now) < 7) return false;
