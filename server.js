@@ -12,6 +12,7 @@ const cron = require('node-cron');
 const { startScheduler } = require('./services/slack-scheduler');
 const { generateAlerts } = require('./services/alert-generator');
 const microsoftPlanner = require('./services/microsoft-planner');
+const adxStatus = require('./services/adx-status');
 
 // Timeout pour les requêtes API (120 secondes)
 const FETCH_TIMEOUT = 120000;
@@ -429,6 +430,24 @@ app.get('/api/studio/planner', async (req, res) => {
 
 app.get('/studio', (req, res) => {
     res.sendFile(path.join(__dirname, 'public', 'studio.html'));
+});
+
+// État plateforme ADX (badge dashboard + monitoring)
+app.get('/api/adx-status', (req, res) => {
+    res.json({
+        success: true,
+        ...adxStatus.getState(),
+        timestamp: new Date().toISOString()
+    });
+});
+
+app.post('/api/adx-status/check', async (req, res) => {
+    try {
+        const state = await adxStatus.checkAdxStatus({ notify: true });
+        res.json({ success: true, ...state, timestamp: new Date().toISOString() });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
 });
 
 // Route générique pour tester n'importe quel endpoint Nova
@@ -2005,4 +2024,7 @@ app.listen(PORT, async () => {
     } else {
         log('SLACK', '⚠️ SLACK_WEBHOOK_URL non configurée - Scheduler désactivé');
     }
+
+    // Surveillance ADX /status toutes les minutes 7h-21h Paris
+    adxStatus.startAdxStatusScheduler();
 });

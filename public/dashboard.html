@@ -75,6 +75,11 @@
                         <h1 class="text-xl font-bold text-gray-900 dark:text-white">📊 Dashboard Opérations</h1>
                         <p class="text-sm text-gray-500 dark:text-gray-400">Pilotage E-Novate</p>
                     </div>
+                    <div id="adx-status-badge"
+                         class="px-3 py-1 rounded-full text-xs font-bold bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300"
+                         title="État plateforme ADX (enovate.156th.com/status)">
+                        État ADX : …
+                    </div>
                 </div>
                 <div class="flex items-center gap-4">
                     <!-- Stats globales -->
@@ -3906,6 +3911,10 @@ ADX: ${adxLink}`;
             // Charger les emails Commerce
             loadCommerceEmails();
 
+            // Badge État ADX (polling 30s — check serveur chaque minute 7h-21h)
+            updateAdxStatusBadge();
+            setInterval(updateAdxStatusBadge, 30 * 1000);
+
             // Auto-refresh every hour (between 7h and 20h)
             setInterval(() => {
                 const hour = new Date().getHours();
@@ -3913,6 +3922,36 @@ ADX: ${adxLink}`;
                     refreshData();
                 }
             }, 60 * 60 * 1000);
+        }
+
+        async function updateAdxStatusBadge() {
+            const el = document.getElementById('adx-status-badge');
+            if (!el) return;
+            try {
+                const res = await fetch('/api/adx-status');
+                const data = await res.json();
+                const status = data.status || 'UNKNOWN';
+                if (status === 'OK') {
+                    el.textContent = 'État ADX : OK';
+                    el.className = 'px-3 py-1 rounded-full text-xs font-bold bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300';
+                } else if (status === 'KO') {
+                    el.textContent = 'État ADX : KO';
+                    el.className = 'px-3 py-1 rounded-full text-xs font-bold bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300';
+                } else {
+                    el.textContent = 'État ADX : …';
+                    el.className = 'px-3 py-1 rounded-full text-xs font-bold bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300';
+                }
+                const checked = data.lastCheckedAt
+                    ? new Date(data.lastCheckedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+                    : '—';
+                el.title = data.lastError
+                    ? `Dernier check ${checked} — ${data.lastError}`
+                    : `Dernier check ${checked}`;
+            } catch (e) {
+                el.textContent = 'État ADX : ?';
+                el.className = 'px-3 py-1 rounded-full text-xs font-bold bg-yellow-100 dark:bg-yellow-900/40 text-yellow-800 dark:text-yellow-300';
+                el.title = e.message || 'Erreur lecture statut ADX';
+            }
         }
 
         // Start
