@@ -71,14 +71,14 @@
         <div class="max-w-7xl mx-auto px-4 py-3">
             <div class="flex items-center justify-between">
                 <div class="flex items-center gap-4">
+                    <div id="adx-status-badge"
+                         class="px-4 py-2 rounded-lg text-base font-extrabold tracking-wide bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300 shadow-sm"
+                         title="État plateforme ADX (enovate.156th.com/status)">
+                        État ADX : …
+                    </div>
                     <div>
                         <h1 class="text-xl font-bold text-gray-900 dark:text-white">📊 Dashboard Opérations</h1>
                         <p class="text-sm text-gray-500 dark:text-gray-400">Pilotage E-Novate</p>
-                    </div>
-                    <div id="adx-status-badge"
-                         class="px-3 py-1 rounded-full text-xs font-bold bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300"
-                         title="État plateforme ADX (enovate.156th.com/status)">
-                        État ADX : …
                     </div>
                 </div>
                 <div class="flex items-center gap-4">
@@ -3933,13 +3933,13 @@ ADX: ${adxLink}`;
                 const status = data.status || 'UNKNOWN';
                 if (status === 'OK') {
                     el.textContent = 'État ADX : OK';
-                    el.className = 'px-3 py-1 rounded-full text-xs font-bold bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300';
+                    el.className = 'px-4 py-2 rounded-lg text-base font-extrabold tracking-wide bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300 shadow-sm';
                 } else if (status === 'KO') {
                     el.textContent = 'État ADX : KO';
-                    el.className = 'px-3 py-1 rounded-full text-xs font-bold bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300';
+                    el.className = 'px-4 py-2 rounded-lg text-base font-extrabold tracking-wide bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300 shadow-sm';
                 } else {
                     el.textContent = 'État ADX : …';
-                    el.className = 'px-3 py-1 rounded-full text-xs font-bold bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300';
+                    el.className = 'px-4 py-2 rounded-lg text-base font-extrabold tracking-wide bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300 shadow-sm';
                 }
                 const checked = data.lastCheckedAt
                     ? new Date(data.lastCheckedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
@@ -3949,7 +3949,7 @@ ADX: ${adxLink}`;
                     : `Dernier check ${checked}`;
             } catch (e) {
                 el.textContent = 'État ADX : ?';
-                el.className = 'px-3 py-1 rounded-full text-xs font-bold bg-yellow-100 dark:bg-yellow-900/40 text-yellow-800 dark:text-yellow-300';
+                el.className = 'px-4 py-2 rounded-lg text-base font-extrabold tracking-wide bg-yellow-100 dark:bg-yellow-900/40 text-yellow-800 dark:text-yellow-300 shadow-sm';
                 el.title = e.message || 'Erreur lecture statut ADX';
             }
         }
