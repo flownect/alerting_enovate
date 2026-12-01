@@ -46,8 +46,8 @@ router.get('/', async (req, res) => {
             statsData = { data: Array.isArray(rawStatsData) ? rawStatsData : [] };
         }
         
-        // Générer les alertes Traders/Commerce
-        const allTradersCommerceAlerts = generateAlerts(trelloData);
+        // Générer les alertes Traders/Commerce (stats = volume pour skip "non live" si diffuse)
+        const allTradersCommerceAlerts = generateAlerts(trelloData, statsData);
         
         // Générer les alertes Performance
         const performanceAlerts = generatePerformanceAlerts(statsData);

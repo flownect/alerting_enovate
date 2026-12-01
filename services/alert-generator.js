@@ -163,9 +163,55 @@ function resolveLaunchCriticality(daysToStart, daysToStartForCriticality, now) {
     return criticality;
 }
 
-function generateAlerts(trelloData) {
+/**
+ * Index volume impressions (max value1/value2) par adxDisplayId / adxId.
+ * Sert à ne pas alerter "non live" si la campagne diffuse déjà.
+ */
+function buildImpressionsVolumeIndex(campaignStatsData) {
+    const index = new Map();
+    const list = campaignStatsData?.data
+        || (Array.isArray(campaignStatsData) ? campaignStatsData : []);
+
+    for (const campaign of list) {
+        const imp = campaign.data?.impressions || {};
+        const todayImp = getTodayImpressions(imp) || 0;
+        const volume = Math.max(
+            Number(imp.value2) || 0,
+            Number(imp.value1) || 0,
+            Number(todayImp) || 0
+        );
+        if (volume <= 0) continue;
+
+        for (const key of [campaign.adxDisplayId, campaign.adxId, campaign.trackerId].filter(Boolean)) {
+            const k = String(key);
+            if (!index.has(k) || volume > index.get(k)) index.set(k, volume);
+        }
+    }
+    return index;
+}
+
+function getCardDeliveryVolume(card, volumeIndex) {
+    let volume = 0;
+    if (card.performanceData?.todayImpressions > 0) {
+        volume = Math.max(volume, Number(card.performanceData.todayImpressions) || 0);
+    }
+    if (!volumeIndex) return volume;
+
+    const keys = [];
+    if (card.trackerId != null) keys.push(String(card.trackerId));
+    const titleMatch = String(card.title || card.name || '').match(/\[?(\d{4,})\]?/);
+    if (titleMatch) keys.push(titleMatch[1]);
+
+    for (const key of keys) {
+        if (volumeIndex.has(key)) volume = Math.max(volume, volumeIndex.get(key));
+    }
+    return volume;
+}
+
+function generateAlerts(trelloData, campaignStatsData = null) {
     const cards = getAllCards(trelloData);
     const now = today();
+    const volumeIndex = buildImpressionsVolumeIndex(campaignStatsData);
     
     // Calculer une date ajustée pour la criticité (si vendredi, +2 jours)
     const nowForCriticality = new Date(now);
@@ -177,7 +223,7 @@ function generateAlerts(trelloData) {
     
     const alerts = [];
     
-    console.log(`🔍 generateAlerts: ${cards.length} cartes à analyser`);
+    console.log(`🔍 generateAlerts: ${cards.length} cartes à analyser (volume index: ${volumeIndex.size})`);
 
     for (const card of cards) {
         // Exclure les campagnes de facturation
@@ -257,34 +303,24 @@ function generateAlerts(trelloData) {
         const isActuallyLive = card.areSubdivisionsLive || isInLiveLane || hasAnyLiveSubdivision;
         const isProgrammed = card.areSubdivisionsProgrammed === true;
         
-        // Alerter dès J0 (jour du lancement)
+        // Alerter dès J0 (jour du lancement) — sauf si volume déjà livré (statut Nova en retard)
         if ((card.isProgrammable || isProgrammed) && !isActuallyLive && daysToStart !== null && daysToStart <= 0) {
-            // Exception UNIQUEMENT le lundi: si la campagne a démarré le weekend/lundi ET a livré, ne pas alerter
-            const isMonday = now.getDay() === 1;
-            const startDate = parseDate(card.dates?.startingDateFormatted);
-            const startedOnWeekendOrMonday = startDate && (startDate.getDay() === 0 || startDate.getDay() === 6 || startDate.getDay() === 1);
-            const hasDeliveredToday = card.performanceData?.todayImpressions > 0;
-            
-            if (isMonday && startedOnWeekendOrMonday && hasDeliveredToday) {
-                // Pas d'alerte le lundi si la campagne a démarré le weekend/lundi et livre
-                continue;
+            const deliveryVolume = getCardDeliveryVolume(card, volumeIndex);
+            if (deliveryVolume <= 0) {
+                const daysLate = Math.abs(daysToStart);
+                let timing = daysLate === 0 ? 'J0' : `J+${daysLate}`;
+                const launchDate = card.dates?.startingDateFormatted || 'N/A';
+                const sinceText = daysLate === 0 ? 'Aujourd\'hui' : `Depuis ${daysLate}j`;
+
+                alerts.push({
+                    type: 'launch',
+                    subtype: 'not-live',
+                    criticality: 'critical',
+                    timing,
+                    card,
+                    message: `Campagne non live - devrait être en cours • ${sinceText} (Lancement: ${launchDate})`
+                });
             }
-            
-            // Mardi et après: toujours alerter si encore en Programmé, même avec du volume
-            
-            const daysLate = Math.abs(daysToStart);
-            let timing = daysLate === 0 ? 'J0' : `J+${daysLate}`;
-            const launchDate = card.dates?.startingDateFormatted || 'N/A';
-            const sinceText = daysLate === 0 ? 'Aujourd\'hui' : `Depuis ${daysLate}j`;
-            
-            alerts.push({
-                type: 'launch',
-                subtype: 'not-live',
-                criticality: 'critical',
-                timing,
-                card,
-                message: `Campagne non live - devrait être en cours • ${sinceText} (Lancement: ${launchDate})`
-            });
         }
 
         // Alerte Bilan non saisi (jamais critique, max urgent)

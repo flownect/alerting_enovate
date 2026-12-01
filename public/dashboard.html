@@ -845,6 +845,7 @@
 
                 // Alerte CRITIQUE - Campagne non live alors que date J0 ou passée (responsabilité Traders)
                 // Exclure si la campagne est dans la colonne "Campagne Live" (lane3) ou si au moins une subdivision est live
+                // Exclure aussi si volume déjà livré (statut Nova non live mais campagne qui diffuse)
                 const isInLiveLane = card.laneId === 'lane3';
                 const hasAnyLiveSubdivision = card.subdivisions?.some(sub => sub.isLive === true);
                 const isActuallyLive = card.areSubdivisionsLive || isInLiveLane || hasAnyLiveSubdivision;
@@ -852,19 +853,34 @@
                 
                 // Alerter dès J0 (jour du lancement)
                 if ((card.isProgrammable || isProgrammed) && !isActuallyLive && daysToStart !== null && daysToStart <= 0) {
-                    const daysLate = Math.abs(daysToStart);
-                    let timing = daysLate === 0 ? 'J0' : `J+${daysLate}`;
-                    const launchDate = card.dates?.startingDateFormatted || 'N/A';
-                    const sinceText = daysLate === 0 ? 'Aujourd\'hui' : `Depuis ${daysLate}j`;
-                    
-                    alerts.push({
-                        type: 'launch',
-                        subtype: 'not-live',
-                        criticality: 'critical',
-                        timing,
-                        card,
-                        message: `Campagne non live - devrait être en cours • ${sinceText} (Lancement: ${launchDate})`
-                    });
+                    let deliveryVolume = 0;
+                    if (campaignStatsData?.data?.length) {
+                        const trackerKey = card.trackerId != null ? String(card.trackerId) : null;
+                        const titleId = String(card.title || card.name || '').match(/\[?(\d{4,})\]?/)?.[1] || null;
+                        const match = campaignStatsData.data.find(c =>
+                            (trackerKey && (String(c.adxDisplayId) === trackerKey || String(c.adxId) === trackerKey)) ||
+                            (titleId && (String(c.adxDisplayId) === titleId || String(c.adxId) === titleId))
+                        );
+                        if (match?.data?.impressions) {
+                            const imp = match.data.impressions;
+                            deliveryVolume = Math.max(Number(imp.value2) || 0, Number(imp.value1) || 0);
+                        }
+                    }
+                    if (deliveryVolume <= 0) {
+                        const daysLate = Math.abs(daysToStart);
+                        let timing = daysLate === 0 ? 'J0' : `J+${daysLate}`;
+                        const launchDate = card.dates?.startingDateFormatted || 'N/A';
+                        const sinceText = daysLate === 0 ? 'Aujourd\'hui' : `Depuis ${daysLate}j`;
+
+                        alerts.push({
+                            type: 'launch',
+                            subtype: 'not-live',
+                            criticality: 'critical',
+                            timing,
+                            card,
+                            message: `Campagne non live - devrait être en cours • ${sinceText} (Lancement: ${launchDate})`
+                        });
+                    }
                 }
 
                 // Alerte Bilan non saisi (jamais critique, max urgent)
