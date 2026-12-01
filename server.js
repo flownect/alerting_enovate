@@ -11,6 +11,7 @@ const CampaignTracker = require('./services/campaign-tracker');
 const cron = require('node-cron');
 const { startScheduler } = require('./services/slack-scheduler');
 const { generateAlerts } = require('./services/alert-generator');
+const microsoftPlanner = require('./services/microsoft-planner');
 
 // Timeout pour les requêtes API (120 secondes)
 const FETCH_TIMEOUT = 120000;
@@ -302,6 +303,132 @@ app.get('/api/campaign-stats/analysis', async (req, res) => {
             timestamp: new Date().toISOString()
         });
     }
+});
+
+/**
+ * Extrait l'ID Nova en tête du titre Planner : "[42666] …", "42666 - …", "42666_…"
+ */
+function extractNovaIdFromTitle(title) {
+    if (!title) return null;
+    const m = String(title).trim().match(/^\[?(\d{4,})\]?(?:\s*[-_–—:.]|\s+)/);
+    if (m) return m[1];
+    const only = String(title).trim().match(/^(\d{4,})$/);
+    return only ? only[1] : null;
+}
+
+function deriveNovaStatus(card) {
+    if (!card) return 'inconnu';
+    const isInLiveLane = card.laneId === 'lane3' || /live/i.test(card.laneTitle || '');
+    const hasAnyLiveSubdivision = card.subdivisions?.some(sub => sub.isLive === true);
+    if (card.areSubdivisionsLive || isInLiveLane || hasAnyLiveSubdivision) return 'Live';
+    if (card.areSubdivisionsProgrammed === true) return 'Programmé';
+    if (card.isProgrammable) return 'Programmable';
+    return card.laneTitle || 'inconnu';
+}
+
+function buildTrelloCardIndex(trelloPayload) {
+    const lanes = trelloPayload?.data?.lanes || trelloPayload?.lanes || [];
+    const byId = new Map();
+    const cards = [];
+
+    for (const lane of lanes) {
+        const laneTitle = lane.title || lane.name || '';
+        for (const card of lane.cards || []) {
+            const enriched = { ...card, laneId: card.laneId || lane.id, laneTitle };
+            cards.push(enriched);
+
+            const ids = [
+                card.trackerId,
+                card.adxDisplayId,
+                card.adxId,
+                card.campaignId,
+                card.id
+            ].filter(Boolean).map(String);
+
+            const titleMatch = String(card.title || card.name || '').match(/\[?(\d{4,})\]?/);
+            if (titleMatch) ids.push(titleMatch[1]);
+
+            for (const id of ids) {
+                if (!byId.has(id)) byId.set(id, enriched);
+            }
+        }
+    }
+
+    return { byId, cards };
+}
+
+// Studio Planner : board + statut Nova (lecture seule)
+app.get('/api/studio/planner', async (req, res) => {
+    try {
+        if (!microsoftPlanner.isConfigured()) {
+            const { missing } = microsoftPlanner.getConfig();
+            return res.status(503).json({
+                success: false,
+                error: `Configuration Microsoft manquante: ${missing.join(', ')}`,
+                code: 'MS_CONFIG_MISSING',
+                missing,
+                timestamp: new Date().toISOString()
+            });
+        }
+
+        log('Studio', '→ Chargement Planner + Trello…');
+        const startTime = Date.now();
+
+        const trelloUrl = `${NOVA_URL_PROD}/api/trello?api_key=${NOVA_API_KEY}&cache=1`;
+        const [board, trelloResponse] = await Promise.all([
+            microsoftPlanner.getBoard(),
+            fetch(trelloUrl)
+        ]);
+
+        if (!trelloResponse.ok) {
+            throw new Error(`Trello Nova HTTP ${trelloResponse.status}`);
+        }
+        const trelloRaw = await trelloResponse.json();
+        const { byId } = buildTrelloCardIndex(trelloRaw);
+
+        const columns = board.columns.map(col => ({
+            id: col.id,
+            name: col.name,
+            tasks: col.tasks.map(task => {
+                const novaId = extractNovaIdFromTitle(task.title);
+                const card = novaId ? byId.get(String(novaId)) : null;
+                return {
+                    id: task.id,
+                    title: task.title,
+                    novaId: novaId || null,
+                    novaStatus: deriveNovaStatus(card),
+                    matched: !!card,
+                    percentComplete: task.percentComplete
+                };
+            })
+        }));
+
+        const duration = Date.now() - startTime;
+        const taskCount = columns.reduce((n, c) => n + c.tasks.length, 0);
+        log('Studio', `✅ Board prêt (${columns.length} colonnes, ${taskCount} tickets, ${duration}ms)`);
+
+        res.json({
+            success: true,
+            planId: board.planId,
+            columns,
+            timestamp: new Date().toISOString()
+        });
+    } catch (error) {
+        log('Studio', `❌ ${error.message}`);
+        const status = error.status && error.status >= 400 && error.status < 600
+            ? error.status
+            : (error.code === 'MS_CONFIG_MISSING' ? 503 : 500);
+        res.status(status).json({
+            success: false,
+            error: error.message,
+            code: error.code || 'STUDIO_ERROR',
+            timestamp: new Date().toISOString()
+        });
+    }
+});
+
+app.get('/studio', (req, res) => {
+    res.sendFile(path.join(__dirname, 'public', 'studio.html'));
 });
 
 // Route générique pour tester n'importe quel endpoint Nova

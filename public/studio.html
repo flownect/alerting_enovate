@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Studio Planner - E-NOVATE</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-50 dark:bg-gray-900 min-h-screen">
+    <header class="bg-white dark:bg-gray-800 shadow-sm border-b border-gray-200 dark:border-gray-700">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+            <div class="flex items-center justify-between gap-4 flex-wrap">
+                <div class="flex items-center gap-4">
+                    <a href="/dashboard.html" class="text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white">
+                        <i class="fas fa-arrow-left"></i>
+                    </a>
+                    <h1 class="text-2xl font-bold text-gray-900 dark:text-white">
+                        Studio Planner
+                    </h1>
+                </div>
+                <button
+                    id="refresh-btn"
+                    onclick="loadBoard()"
+                    class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium"
+                >
+                    <i class="fas fa-sync-alt mr-2"></i>Actualiser
+                </button>
+            </div>
+            <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
+                Tickets Planner par colonne, avec statut Nova (lecture seule).
+            </p>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div id="status-bar" class="mb-4 text-sm text-gray-600 dark:text-gray-400"></div>
+
+        <div id="loading" class="text-center py-12">
+            <div class="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+            <p class="mt-4 text-gray-600 dark:text-gray-400">Chargement Planner + Nova…</p>
+        </div>
+
+        <div id="error" class="hidden bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4 mb-6">
+            <div class="flex items-start gap-2 text-red-800 dark:text-red-400">
+                <i class="fas fa-exclamation-circle mt-0.5"></i>
+                <div>
+                    <p id="error-message" class="font-medium"></p>
+                    <p id="error-hint" class="text-sm mt-1 opacity-80"></p>
+                </div>
+            </div>
+        </div>
+
+        <div id="table-wrap" class="hidden overflow-x-auto bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm">
+            <table class="min-w-full text-sm">
+                <thead class="bg-gray-100 dark:bg-gray-700/60 text-left text-gray-700 dark:text-gray-200">
+                    <tr>
+                        <th class="px-4 py-3 font-semibold">Statut Nova</th>
+                        <th class="px-4 py-3 font-semibold">Colonne Planner</th>
+                        <th class="px-4 py-3 font-semibold">ID Nova</th>
+                        <th class="px-4 py-3 font-semibold">Ticket</th>
+                    </tr>
+                </thead>
+                <tbody id="rows" class="divide-y divide-gray-200 dark:divide-gray-700"></tbody>
+            </table>
+        </div>
+    </main>
+
+    <script>
+        function statusBadge(status, matched) {
+            const map = {
+                Live: 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300',
+                'Programmé': 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300',
+                Programmable: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
+                inconnu: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'
+            };
+            const cls = map[status] || map.inconnu;
+            const label = matched ? status : (status === 'inconnu' ? 'non trouvé' : status);
+            return `<span class="inline-flex px-2 py-0.5 rounded text-xs font-medium ${cls}">${escapeHtml(label)}</span>`;
+        }
+
+        function escapeHtml(s) {
+            return String(s ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function hintForCode(code) {
+            if (code === 'MS_CONFIG_MISSING') {
+                return 'Renseigne MS_CLIENT_ID et MS_CLIENT_SECRET dans .env (App Entra ID + consent Tasks.Read.All).';
+            }
+            if (code === 'MS_AUTH_FAILED' || code === 'MS_GRAPH_FORBIDDEN') {
+                return 'Vérifie le secret Azure et le consent admin Tasks.Read.All sur le tenant.';
+            }
+            return '';
+        }
+
+        async function loadBoard() {
+            const loading = document.getElementById('loading');
+            const error = document.getElementById('error');
+            const tableWrap = document.getElementById('table-wrap');
+            const rows = document.getElementById('rows');
+            const statusBar = document.getElementById('status-bar');
+            const btn = document.getElementById('refresh-btn');
+
+            loading.classList.remove('hidden');
+            error.classList.add('hidden');
+            tableWrap.classList.add('hidden');
+            rows.innerHTML = '';
+            statusBar.textContent = '';
+            btn.disabled = true;
+
+            try {
+                const res = await fetch('/api/studio/planner');
+                const data = await res.json();
+
+                if (!res.ok || !data.success) {
+                    document.getElementById('error-message').textContent = data.error || `Erreur HTTP ${res.status}`;
+                    document.getElementById('error-hint').textContent = hintForCode(data.code);
+                    error.classList.remove('hidden');
+                    return;
+                }
+
+                const flat = [];
+                for (const col of data.columns || []) {
+                    for (const task of col.tasks || []) {
+                        flat.push({ column: col.name, ...task });
+                    }
+                }
+
+                if (!flat.length) {
+                    statusBar.textContent = `Plan ${data.planId} — aucune tâche.`;
+                    tableWrap.classList.remove('hidden');
+                    rows.innerHTML = `<tr><td colspan="4" class="px-4 py-8 text-center text-gray-500">Aucun ticket dans ce plan.</td></tr>`;
+                    return;
+                }
+
+                const matched = flat.filter(t => t.matched).length;
+                statusBar.textContent = `${flat.length} tickets · ${data.columns.length} colonnes · ${matched} matchés Nova · ${new Date(data.timestamp).toLocaleString('fr-FR')}`;
+
+                rows.innerHTML = flat.map(t => `
+                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/40">
+                        <td class="px-4 py-3 whitespace-nowrap">${statusBadge(t.novaStatus, t.matched)}</td>
+                        <td class="px-4 py-3 text-gray-800 dark:text-gray-200">${escapeHtml(t.column)}</td>
+                        <td class="px-4 py-3 font-mono text-xs text-gray-600 dark:text-gray-300">${escapeHtml(t.novaId || '—')}</td>
+                        <td class="px-4 py-3 text-gray-900 dark:text-white">${escapeHtml(t.title)}</td>
+                    </tr>
+                `).join('');
+
+                tableWrap.classList.remove('hidden');
+            } catch (e) {
+                document.getElementById('error-message').textContent = e.message || 'Erreur réseau';
+                document.getElementById('error-hint').textContent = '';
+                error.classList.remove('hidden');
+            } finally {
+                loading.classList.add('hidden');
+                btn.disabled = false;
+            }
+        }
+
+        loadBoard();
+    </script>
+</body>
+</html>
