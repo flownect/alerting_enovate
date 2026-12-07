@@ -379,11 +379,14 @@
                 <div class="p-4 border-b border-gray-200 dark:border-gray-700 flex items-start justify-between gap-4">
                     <div>
                         <h3 class="text-lg font-semibold text-gray-800 dark:text-white">🏷️ Attributions programmable</h3>
-                        <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">Programmables + trader attribué — historique 4 jours</p>
+                        <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">1ʳᵉ attribution trader (4j) — un changement ultérieur s’affiche en A → B sans remonter la carte</p>
                     </div>
-                    <button onclick="loadAttribProgrammable(true)" class="px-3 py-1.5 text-sm bg-teal-600 hover:bg-teal-700 text-white rounded-lg">
+                    <button id="attrib-refresh-btn" onclick="refreshAttribProgrammable()" class="px-3 py-1.5 text-sm bg-teal-600 hover:bg-teal-700 text-white rounded-lg">
                         Actualiser
                     </button>
+                </div>
+                <div id="attrib-by-day" class="hidden p-4 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-700/30">
+                    <!-- Compteurs par jour (4j) -->
                 </div>
                 <div id="attrib-loading" class="hidden p-6 text-center text-gray-500 dark:text-gray-400">
                     Chargement des attributions…
@@ -2743,6 +2746,157 @@ ADX: ${adxLink}`;
             ) || null;
         }
 
+        function findTrelloCardsForAttrib(row) {
+            const cards = getAllCards();
+            const tracker = row.tracker_id != null ? String(row.tracker_id) : null;
+            const campaignId = row.campaign_id != null ? String(row.campaign_id) : null;
+            return cards.filter(c =>
+                (tracker && String(c.trackerId) === tracker) ||
+                (campaignId && String(c.campaignId) === campaignId) ||
+                (tracker && (c.title || '').includes(`[${tracker}]`))
+            );
+        }
+
+        function getCampaignAmountFromCards(cards) {
+            let total = 0;
+            for (const card of cards || []) {
+                for (const sub of card.subdivisions || []) {
+                    const v = parseFloat(sub.revenue);
+                    if (Number.isFinite(v)) total += v;
+                }
+            }
+            return total;
+        }
+
+        function formatCampaignAmount(amount) {
+            if (!amount || amount <= 0) return null;
+            return `${Math.round(amount).toLocaleString('fr-FR')} €`;
+        }
+
+        function parisDayKey(iso) {
+            if (!iso) return null;
+            try {
+                return new Intl.DateTimeFormat('en-CA', {
+                    timeZone: 'Europe/Paris',
+                    year: 'numeric',
+                    month: '2-digit',
+                    day: '2-digit'
+                }).format(new Date(iso)); // YYYY-MM-DD
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function formatParisDayLabel(dayKey) {
+            if (!dayKey) return '';
+            const [y, m, d] = dayKey.split('-').map(Number);
+            const dt = new Date(y, m - 1, d);
+            const todayKey = parisDayKey(new Date().toISOString());
+            const label = dt.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit', month: '2-digit' });
+            if (dayKey === todayKey) return `Aujourd'hui (${label})`;
+            return label;
+        }
+
+        function renderAttribByDay() {
+            const el = document.getElementById('attrib-by-day');
+            if (!el) return;
+
+            const dayKeys = [];
+            const formatter = new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Europe/Paris',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit'
+            });
+            // Construire J-3 → J0 en calendrier Paris
+            const partsNow = formatter.formatToParts(new Date());
+            const y = +partsNow.find(p => p.type === 'year').value;
+            const m = +partsNow.find(p => p.type === 'month').value;
+            const d = +partsNow.find(p => p.type === 'day').value;
+            const base = new Date(Date.UTC(y, m - 1, d));
+            for (let i = 3; i >= 0; i--) {
+                const day = new Date(base);
+                day.setUTCDate(base.getUTCDate() - i);
+                dayKeys.push(day.toISOString().slice(0, 10));
+            }
+
+            const counts = Object.fromEntries(dayKeys.map(k => [k, 0]));
+            const amounts = Object.fromEntries(dayKeys.map(k => [k, 0]));
+            for (const row of attribProgrammableRows) {
+                const key = parisDayKey(row.attributed_at);
+                if (key && counts[key] != null) {
+                    counts[key] += 1;
+                    const amt = getCampaignAmountFromCards(findTrelloCardsForAttrib(row));
+                    amounts[key] += amt;
+                }
+            }
+
+            const maxCount = Math.max(1, ...Object.values(counts));
+            el.classList.remove('hidden');
+            el.innerHTML = `
+                <div class="flex items-center justify-between mb-3">
+                    <h4 class="text-sm font-semibold text-gray-800 dark:text-gray-200">Campagnes attribuées / jour (4j)</h4>
+                    <span class="text-xs text-gray-500 dark:text-gray-400">Total: ${attribProgrammableRows.length}</span>
+                </div>
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                    ${dayKeys.map(key => {
+                        const n = counts[key] || 0;
+                        const amt = amounts[key] || 0;
+                        const pct = Math.round((n / maxCount) * 100);
+                        return `
+                            <div class="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-600 p-3">
+                                <div class="text-xs text-gray-500 dark:text-gray-400 mb-1">${formatParisDayLabel(key)}</div>
+                                <div class="text-2xl font-bold text-teal-700 dark:text-teal-300">${n}</div>
+                                <div class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">${n <= 1 ? 'campagne' : 'campagnes'}${amt > 0 ? ` · ${formatCampaignAmount(amt)}` : ''}</div>
+                                <div class="mt-2 h-1.5 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
+                                    <div class="h-full bg-teal-500 rounded-full" style="width:${pct}%"></div>
+                                </div>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            `;
+        }
+
+        async function refreshAttribProgrammable() {
+            const loading = document.getElementById('attrib-loading');
+            const btn = document.getElementById('attrib-refresh-btn');
+            const empty = document.getElementById('no-attrib');
+
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Scan…';
+            }
+            if (loading) {
+                loading.textContent = 'Scan Trello + détection des attributions en cours (peut prendre 1–2 min)…';
+                loading.classList.remove('hidden');
+            }
+            if (empty) empty.classList.add('hidden');
+
+            try {
+                // Sync immédiate (attend la fin) — même logique que le tracking horaire
+                const syncRes = await fetch('/api/campaign-events/sync', { method: 'POST' });
+                const syncData = await syncRes.json().catch(() => ({}));
+                if (!syncRes.ok && syncRes.status !== 409) {
+                    throw new Error(syncData.error || `Sync HTTP ${syncRes.status}`);
+                }
+                // 409 = déjà en cours : on attend un peu puis on lit quand même la BDD
+                if (syncRes.status === 409) {
+                    await new Promise(r => setTimeout(r, 5000));
+                }
+            } catch (e) {
+                console.warn('Sync attrib:', e);
+                // On charge quand même l'historique existant
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = 'Actualiser';
+                }
+            }
+
+            await loadAttribProgrammable(true);
+        }
+
         async function loadAttribProgrammable(force = false) {
             const loading = document.getElementById('attrib-loading');
             const container = document.getElementById('attrib-container');
@@ -2754,7 +2908,10 @@ ADX: ${adxLink}`;
                 return;
             }
 
-            if (loading) loading.classList.remove('hidden');
+            if (loading) {
+                loading.textContent = 'Chargement des attributions…';
+                loading.classList.remove('hidden');
+            }
             if (empty) empty.classList.add('hidden');
 
             try {
@@ -2788,16 +2945,30 @@ ADX: ${adxLink}`;
             container.innerHTML = '';
             if (countEl) countEl.textContent = attribProgrammableRows.length;
 
+            const byDayEl = document.getElementById('attrib-by-day');
             if (!attribProgrammableRows.length) {
                 if (empty) empty.classList.remove('hidden');
+                if (byDayEl) byDayEl.classList.add('hidden');
                 return;
             }
             if (empty) empty.classList.add('hidden');
+            renderAttribByDay();
 
             const now = today();
             for (const row of attribProgrammableRows) {
                 const card = findTrelloCardForAttrib(row);
-                const trader = row.trader_name || (card ? getEffectiveTrader(card.trader) : 'N/A');
+                const matchedCards = findTrelloCardsForAttrib(row);
+                const amount = getCampaignAmountFromCards(matchedCards.length ? matchedCards : (card ? [card] : []));
+                const amountLabel = formatCampaignAmount(amount);
+                const liveTrader = card ? getEffectiveTrader(card.trader) : null;
+                const firstTrader = row.first_trader || row.trader_name || 'N/A';
+                const currentTrader = (liveTrader && liveTrader !== 'Aucun')
+                    ? liveTrader
+                    : (row.current_trader || row.trader_label || row.trader_name || firstTrader);
+                const traderLabel = (currentTrader && firstTrader
+                    && String(currentTrader).toLowerCase() !== String(firstTrader).toLowerCase())
+                    ? `${firstTrader} → ${currentTrader}`
+                    : (row.trader_label || currentTrader || firstTrader);
                 const title = (card && card.title) || row.campaign_name || 'Sans nom';
                 const commercial = (card && card.commercial) || row.commercial_name || 'N/A';
                 const accountManager = (card && card.accountManager) || row.csm_name || 'N/A';
@@ -2831,8 +3002,7 @@ ADX: ${adxLink}`;
                 const adxUrl = card?.adxCampaignUrl
                     || (row.tracker_id ? `https://enovate.hubscale.io/manager/campaigns/view/${row.tracker_id}` : null);
                 const isProgrammable = card ? !!card.isProgrammable : true;
-                const isChecked = card ? !!card.areSubdivisionsChecked : false;
-                const subdivCount = card?.subdivisions?.length || 0;
+                const subdivCount = matchedCards.reduce((n, c) => n + (c.subdivisions?.length || 0), 0) || (card?.subdivisions?.length || 0);
                 const important = card?.flaggedAsImportant;
 
                 const div = document.createElement('div');
@@ -2843,13 +3013,14 @@ ADX: ${adxLink}`;
                             <div class="flex items-center gap-2 mb-1 flex-wrap">
                                 <span class="font-mono text-xs px-2 py-1 rounded bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300">${timing}</span>
                                 <span class="text-xs px-2 py-1 rounded bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300">Attrib: ${formatAttribDate(row.attributed_at)}</span>
+                                ${amountLabel ? `<span class="text-xs px-2 py-1 rounded bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 font-semibold" title="Somme des revenues subdivisions">💰 ${amountLabel}</span>` : ''}
                                 ${important ? '<span class="text-yellow-500" title="Prioritaire">⭐</span>' : ''}
                                 ${novaId ? `<a href="https://nova.e-novate.fr/trader/edition-campagne?id=${novaId}" target="_blank" class="px-2 py-1 bg-blue-500 hover:bg-blue-600 text-white text-xs rounded">Nova</a>` : ''}
                                 ${adxUrl ? `<a href="${adxUrl}" target="_blank" class="px-2 py-1 bg-purple-500 hover:bg-purple-600 text-white text-xs rounded">ADX</a>` : ''}
                             </div>
                             <h4 class="font-semibold text-gray-900 dark:text-white">${title}</h4>
                             <div class="mt-2 grid md:grid-cols-2 gap-x-6 gap-y-1 text-sm">
-                                <p><span class="text-gray-500 dark:text-gray-400">👤 Trader:</span> <strong>${trader}</strong></p>
+                                <p><span class="text-gray-500 dark:text-gray-400">👤 Trader:</span> <strong>${traderLabel}</strong></p>
                                 <p><span class="text-gray-500 dark:text-gray-400">💼 Commercial:</span> ${commercial}</p>
                                 <p><span class="text-gray-500 dark:text-gray-400">📋 Account Manager:</span> ${accountManager}</p>
                                 <p><span class="text-gray-500 dark:text-gray-400">📅 Lancement:</span> <strong>${startFormatted}</strong></p>
@@ -2862,9 +3033,6 @@ ADX: ${adxLink}`;
                         <div class="ml-4 flex flex-col items-end gap-2">
                             <span class="text-xs px-2 py-1 rounded ${isProgrammable ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'}">
                                 ${isProgrammable ? '✓ Programmable' : '✗ Non programmable'}
-                            </span>
-                            <span class="text-xs px-2 py-1 rounded ${isChecked ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-gray-100 text-gray-600 dark:bg-gray-600 dark:text-gray-300'}">
-                                ${isChecked ? '✓ Checkée' : '○ Non checkée'}
                             </span>
                         </div>
                     </div>

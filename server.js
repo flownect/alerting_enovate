@@ -1904,7 +1904,7 @@ function isTrackingWindowParis() {
     return hour >= 7 && hour <= 21;
 }
 
-async function runProgrammingTracking() {
+async function runProgrammingTracking({ fresh = true } = {}) {
     if (!process.env.DATABASE_URL) {
         log('TRACKING', '⚠️  DATABASE_URL non configurée, tracking désactivé');
         return;
@@ -1912,6 +1912,9 @@ async function runProgrammingTracking() {
 
     try {
         log('TRACKING', '🔍 Début du tracking des programmations...');
+
+        // Toujours repartir d'un Trello frais pour un Actualiser / cron (évite snapshot périmé)
+        if (fresh) trelloCache = null;
         
         // Récupérer les données Trello
         if (!trelloCache) {

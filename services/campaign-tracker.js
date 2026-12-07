@@ -626,8 +626,10 @@ class CampaignTracker {
     }
 
     /**
-     * Campagnes passées en programmable avec trader attribué (historique N jours).
-     * Priorité: event attrib_programmable ; fallback became_programmable / trader_changed.
+     * File "Attrib programmable" :
+     * - 1 entrée = 1ʳᵉ attribution d'un vrai trader (pas les changements ultérieurs)
+     * - date = moment de cette 1ʳᵉ attribution
+     * - si trader a changé depuis → first_trader + current_trader (affichage "A → B")
      */
     async getAttribProgrammable({ days = 4 } = {}) {
         const safeDays = Math.min(Math.max(parseInt(days, 10) || 4, 1), 30);
@@ -635,63 +637,74 @@ class CampaignTracker {
         try {
             await this.connect();
             const result = await this.client.query(`
-                SELECT DISTINCT ON (tracker_key)
-                    id,
-                    tracker_key,
-                    tracker_id,
-                    campaign_id,
-                    campaign_name,
-                    COALESCE(
-                        NULLIF(TRIM(trader_name), ''),
-                        NULLIF(TRIM(new_value), '')
-                    ) AS trader_name,
-                    csm_name,
-                    commercial_name,
-                    event_type,
-                    detected_at AS attributed_at,
-                    days_before_launch,
-                    delay_bucket,
-                    campaign_start,
-                    campaign_end
-                FROM campaign_events
-                WHERE detected_at >= NOW() - ($1::text || ' days')::interval
-                  AND (
-                    event_type = 'attrib_programmable'
-                    OR (
-                        event_type = 'became_programmable'
-                        AND trader_name IS NOT NULL
-                        AND TRIM(trader_name) <> ''
-                        AND LOWER(TRIM(trader_name)) <> 'aucun'
-                    )
-                    OR (
-                        event_type = 'trader_changed'
-                        AND new_value IS NOT NULL
-                        AND TRIM(new_value) <> ''
-                        AND LOWER(TRIM(new_value)) <> 'aucun'
-                        AND (
-                            EXISTS (
-                                SELECT 1 FROM campaign_snapshots s
-                                WHERE s.tracker_key = campaign_events.tracker_key
-                                  AND s.is_programmable = true
-                            )
-                            OR EXISTS (
-                                SELECT 1 FROM campaign_events e2
-                                WHERE e2.tracker_key = campaign_events.tracker_key
-                                  AND e2.event_type = 'became_programmable'
-                                  AND e2.detected_at <= campaign_events.detected_at
+                WITH first_attrib AS (
+                    SELECT DISTINCT ON (tracker_key)
+                        id,
+                        tracker_key,
+                        tracker_id,
+                        campaign_id,
+                        campaign_name,
+                        COALESCE(
+                            NULLIF(TRIM(new_value), ''),
+                            NULLIF(TRIM(trader_name), '')
+                        ) AS first_trader,
+                        csm_name,
+                        commercial_name,
+                        event_type,
+                        detected_at AS attributed_at,
+                        days_before_launch,
+                        delay_bucket,
+                        campaign_start,
+                        campaign_end
+                    FROM campaign_events
+                    WHERE
+                        event_type = 'attrib_programmable'
+                        OR (
+                            event_type = 'became_programmable'
+                            AND trader_name IS NOT NULL
+                            AND TRIM(trader_name) <> ''
+                            AND LOWER(TRIM(trader_name)) <> 'aucun'
+                        )
+                        OR (
+                            event_type = 'trader_changed'
+                            AND new_value IS NOT NULL
+                            AND TRIM(new_value) <> ''
+                            AND LOWER(TRIM(new_value)) <> 'aucun'
+                            AND (
+                                old_value IS NULL
+                                OR TRIM(old_value) = ''
+                                OR LOWER(TRIM(old_value)) = 'aucun'
+                                OR LOWER(TRIM(old_value)) = 'null'
                             )
                         )
-                    )
-                  )
-                ORDER BY tracker_key, detected_at DESC
+                    ORDER BY tracker_key, detected_at ASC
+                )
+                SELECT
+                    fa.*,
+                    fa.first_trader AS trader_name,
+                    NULLIF(TRIM(s.trader_name), '') AS current_trader
+                FROM first_attrib fa
+                LEFT JOIN campaign_snapshots s ON s.tracker_key = fa.tracker_key
+                WHERE fa.attributed_at >= NOW() - ($1::text || ' days')::interval
+                ORDER BY fa.attributed_at DESC
             `, [String(safeDays)]);
 
-            // Re-trier par date d'attribution (DISTINCT ON impose tracker_key en premier)
-            const rows = result.rows
-                .filter(r => this.hasAssignedTrader(r.trader_name))
-                .sort((a, b) => new Date(b.attributed_at) - new Date(a.attributed_at));
-
-            return rows;
+            return result.rows
+                .filter(r => this.hasAssignedTrader(r.first_trader || r.trader_name))
+                .map(r => {
+                    const first = (r.first_trader || r.trader_name || '').trim();
+                    const current = (r.current_trader || first).trim();
+                    const changed = this.hasAssignedTrader(current)
+                        && current.toLowerCase() !== first.toLowerCase();
+                    return {
+                        ...r,
+                        trader_name: current || first,
+                        first_trader: first,
+                        current_trader: current || first,
+                        trader_changed: changed,
+                        trader_label: changed ? `${first} → ${current}` : (current || first)
+                    };
+                });
         } finally {
             await this.disconnect();
         }
