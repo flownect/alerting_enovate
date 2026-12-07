@@ -237,6 +237,9 @@
             <button onclick="switchMainTab('launches')" id="main-tab-launches" class="px-6 py-3 font-semibold text-gray-500 dark:text-gray-400 border-b-2 border-transparent hover:text-gray-700 dark:hover:text-gray-300 transition">
                 🚀 Lancements (7j) <span id="main-count-launches" class="ml-1 bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400 px-2 py-0.5 rounded-full text-sm">0</span>
             </button>
+            <button onclick="switchMainTab('attrib')" id="main-tab-attrib" class="px-6 py-3 font-semibold text-gray-500 dark:text-gray-400 border-b-2 border-transparent hover:text-gray-700 dark:hover:text-gray-300 transition">
+                🏷️ Attrib programmable <span id="main-count-attrib" class="ml-1 bg-teal-100 text-teal-700 dark:bg-teal-900/30 dark:text-teal-400 px-2 py-0.5 rounded-full text-sm">0</span>
+            </button>
         </div>
 
         <!-- Contenu Alertes -->
@@ -366,6 +369,32 @@
                 <div id="no-launches" class="hidden p-6 text-center">
                     <span class="text-4xl">✅</span>
                     <p class="mt-2 text-green-700 dark:text-green-400 font-medium">Aucun lancement prévu dans les 7 prochains jours</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Contenu Attrib programmable (4j) -->
+        <section id="section-attrib" class="hidden">
+            <div class="bg-white dark:bg-gray-800 rounded-xl shadow overflow-hidden">
+                <div class="p-4 border-b border-gray-200 dark:border-gray-700 flex items-start justify-between gap-4">
+                    <div>
+                        <h3 class="text-lg font-semibold text-gray-800 dark:text-white">🏷️ Attributions programmable</h3>
+                        <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">Programmables + trader attribué — historique 4 jours</p>
+                    </div>
+                    <button onclick="loadAttribProgrammable(true)" class="px-3 py-1.5 text-sm bg-teal-600 hover:bg-teal-700 text-white rounded-lg">
+                        Actualiser
+                    </button>
+                </div>
+                <div id="attrib-loading" class="hidden p-6 text-center text-gray-500 dark:text-gray-400">
+                    Chargement des attributions…
+                </div>
+                <div id="attrib-container" class="divide-y divide-gray-200 dark:divide-gray-700">
+                    <!-- Attrib cards -->
+                </div>
+                <div id="no-attrib" class="hidden p-6 text-center">
+                    <span class="text-4xl">📭</span>
+                    <p class="mt-2 text-gray-600 dark:text-gray-300 font-medium">Aucune attribution programmable sur les 4 derniers jours</p>
+                    <p class="mt-1 text-xs text-gray-400">Dépend du tracking horaire (7h–21h). Les transitions antérieures à la BDD n’apparaissent pas.</p>
                 </div>
             </div>
         </section>
@@ -2686,6 +2715,163 @@ ADX: ${adxLink}`;
             switchMainTab('launches');
             document.getElementById('section-launches').scrollIntoView({ behavior: 'smooth' });
         }
+
+        function formatAttribDate(iso) {
+            if (!iso) return 'N/A';
+            try {
+                return new Date(iso).toLocaleString('fr-FR', {
+                    timeZone: 'Europe/Paris',
+                    day: '2-digit',
+                    month: '2-digit',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit'
+                });
+            } catch (_) {
+                return String(iso);
+            }
+        }
+
+        function findTrelloCardForAttrib(row) {
+            const cards = getAllCards();
+            const tracker = row.tracker_id != null ? String(row.tracker_id) : null;
+            const campaignId = row.campaign_id != null ? String(row.campaign_id) : null;
+            return cards.find(c =>
+                (tracker && String(c.trackerId) === tracker) ||
+                (campaignId && String(c.campaignId) === campaignId) ||
+                (tracker && (c.title || '').includes(`[${tracker}]`))
+            ) || null;
+        }
+
+        async function loadAttribProgrammable(force = false) {
+            const loading = document.getElementById('attrib-loading');
+            const container = document.getElementById('attrib-container');
+            const empty = document.getElementById('no-attrib');
+            const countEl = document.getElementById('main-count-attrib');
+
+            if (!force && attribProgrammableRows.length > 0) {
+                renderAttribProgrammable();
+                return;
+            }
+
+            if (loading) loading.classList.remove('hidden');
+            if (empty) empty.classList.add('hidden');
+
+            try {
+                const res = await fetch('/api/attrib-programmable?days=4');
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                    throw new Error(data.error || `HTTP ${res.status}`);
+                }
+                attribProgrammableRows = data.data || [];
+                if (countEl) countEl.textContent = attribProgrammableRows.length;
+                renderAttribProgrammable();
+            } catch (e) {
+                console.error('Attrib programmable:', e);
+                attribProgrammableRows = [];
+                if (countEl) countEl.textContent = '0';
+                if (container) {
+                    container.innerHTML = `<div class="p-4 text-sm text-red-600 dark:text-red-400">Erreur chargement attributions: ${e.message}</div>`;
+                }
+                if (empty) empty.classList.add('hidden');
+            } finally {
+                if (loading) loading.classList.add('hidden');
+            }
+        }
+
+        function renderAttribProgrammable() {
+            const container = document.getElementById('attrib-container');
+            const empty = document.getElementById('no-attrib');
+            const countEl = document.getElementById('main-count-attrib');
+            if (!container) return;
+
+            container.innerHTML = '';
+            if (countEl) countEl.textContent = attribProgrammableRows.length;
+
+            if (!attribProgrammableRows.length) {
+                if (empty) empty.classList.remove('hidden');
+                return;
+            }
+            if (empty) empty.classList.add('hidden');
+
+            const now = today();
+            for (const row of attribProgrammableRows) {
+                const card = findTrelloCardForAttrib(row);
+                const trader = row.trader_name || (card ? getEffectiveTrader(card.trader) : 'N/A');
+                const title = (card && card.title) || row.campaign_name || 'Sans nom';
+                const commercial = (card && card.commercial) || row.commercial_name || 'N/A';
+                const accountManager = (card && card.accountManager) || row.csm_name || 'N/A';
+                const startFormatted = card?.dates?.startingDateFormatted
+                    || (row.campaign_start ? new Date(row.campaign_start).toLocaleDateString('fr-FR') : 'N/A');
+                const endFormatted = card?.dates?.endingDateFormatted
+                    || (row.campaign_end ? new Date(row.campaign_end).toLocaleDateString('fr-FR') : 'N/A');
+                const startDate = card?.dates?.startingDateFormatted
+                    ? parseDate(card.dates.startingDateFormatted)
+                    : (row.campaign_start ? new Date(row.campaign_start) : null);
+                const daysToStart = startDate ? getDaysDiff(now, startDate) : null;
+
+                let timing = '—';
+                if (daysToStart === 0) timing = 'Aujourd\'hui (J0)';
+                else if (daysToStart != null && daysToStart < 0) timing = `J${daysToStart}`;
+                else if (daysToStart === 1) timing = 'Demain (J+1)';
+                else if (daysToStart != null) timing = `J+${daysToStart}`;
+
+                const urgencyClass = daysToStart == null ? 'border-l-4 border-l-teal-500'
+                    : daysToStart <= 1 ? 'border-l-4 border-l-red-600 bg-red-50 dark:bg-red-900/20'
+                    : daysToStart <= 3 ? 'border-l-4 border-l-orange-500'
+                    : 'border-l-4 border-l-teal-500';
+
+                const tags = card?.tags || [];
+                const tagsHtml = tags.map(t => {
+                    const label = typeof t === 'string' ? t : (t.title || t.name || '');
+                    return `<span class="bg-gray-100 dark:bg-gray-600 text-gray-600 dark:text-gray-300 text-xs px-2 py-0.5 rounded">${label}</span>`;
+                }).join('');
+
+                const novaId = card?.campaignId || row.campaign_id;
+                const adxUrl = card?.adxCampaignUrl
+                    || (row.tracker_id ? `https://enovate.hubscale.io/manager/campaigns/view/${row.tracker_id}` : null);
+                const isProgrammable = card ? !!card.isProgrammable : true;
+                const isChecked = card ? !!card.areSubdivisionsChecked : false;
+                const subdivCount = card?.subdivisions?.length || 0;
+                const important = card?.flaggedAsImportant;
+
+                const div = document.createElement('div');
+                div.className = `p-4 hover:bg-gray-50 dark:hover:bg-gray-700/50 ${urgencyClass}`;
+                div.innerHTML = `
+                    <div class="flex items-start justify-between">
+                        <div class="flex-1">
+                            <div class="flex items-center gap-2 mb-1 flex-wrap">
+                                <span class="font-mono text-xs px-2 py-1 rounded bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300">${timing}</span>
+                                <span class="text-xs px-2 py-1 rounded bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300">Attrib: ${formatAttribDate(row.attributed_at)}</span>
+                                ${important ? '<span class="text-yellow-500" title="Prioritaire">⭐</span>' : ''}
+                                ${novaId ? `<a href="https://nova.e-novate.fr/trader/edition-campagne?id=${novaId}" target="_blank" class="px-2 py-1 bg-blue-500 hover:bg-blue-600 text-white text-xs rounded">Nova</a>` : ''}
+                                ${adxUrl ? `<a href="${adxUrl}" target="_blank" class="px-2 py-1 bg-purple-500 hover:bg-purple-600 text-white text-xs rounded">ADX</a>` : ''}
+                            </div>
+                            <h4 class="font-semibold text-gray-900 dark:text-white">${title}</h4>
+                            <div class="mt-2 grid md:grid-cols-2 gap-x-6 gap-y-1 text-sm">
+                                <p><span class="text-gray-500 dark:text-gray-400">👤 Trader:</span> <strong>${trader}</strong></p>
+                                <p><span class="text-gray-500 dark:text-gray-400">💼 Commercial:</span> ${commercial}</p>
+                                <p><span class="text-gray-500 dark:text-gray-400">📋 Account Manager:</span> ${accountManager}</p>
+                                <p><span class="text-gray-500 dark:text-gray-400">📅 Lancement:</span> <strong>${startFormatted}</strong></p>
+                                <p><span class="text-gray-500 dark:text-gray-400">📅 Fin:</span> ${endFormatted}</p>
+                                <p><span class="text-gray-500 dark:text-gray-400">📊 Subdivisions:</span> ${subdivCount}</p>
+                                <p><span class="text-gray-500 dark:text-gray-400">🗓️ Date attribution:</span> <strong>${formatAttribDate(row.attributed_at)}</strong></p>
+                            </div>
+                            ${tagsHtml ? `<div class="mt-2 flex flex-wrap gap-1">${tagsHtml}</div>` : ''}
+                        </div>
+                        <div class="ml-4 flex flex-col items-end gap-2">
+                            <span class="text-xs px-2 py-1 rounded ${isProgrammable ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'}">
+                                ${isProgrammable ? '✓ Programmable' : '✗ Non programmable'}
+                            </span>
+                            <span class="text-xs px-2 py-1 rounded ${isChecked ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-gray-100 text-gray-600 dark:bg-gray-600 dark:text-gray-300'}">
+                                ${isChecked ? '✓ Checkée' : '○ Non checkée'}
+                            </span>
+                        </div>
+                    </div>
+                `;
+                container.appendChild(div);
+            }
+        }
         
         // Fonction pour ouvrir toutes les campagnes d'un trader (lancements ou bilans)
         function openAllCampaigns(traderName, type) {
@@ -2937,12 +3123,13 @@ ADX: ${adxLink}`;
             }
         }
         
-        // Switch between main tabs (Alerts / Performance / Traders / Launches)
+        // Switch between main tabs (Alerts / Performance / Traders / Launches / Attrib)
         let currentMainTab = 'alerts';
+        let attribProgrammableRows = [];
         function switchMainTab(tab) {
             currentMainTab = tab;
             
-            const tabs = ['alerts', 'performance', 'traders', 'launches'];
+            const tabs = ['alerts', 'performance', 'traders', 'launches', 'attrib'];
             const activeClass = 'px-6 py-3 font-semibold text-blue-600 border-b-2 border-blue-600 transition';
             const inactiveClass = 'px-6 py-3 font-semibold text-gray-500 dark:text-gray-400 border-b-2 border-transparent hover:text-gray-700 dark:hover:text-gray-300 transition';
             
@@ -2959,8 +3146,10 @@ ADX: ${adxLink}`;
                     }
                 }
             }
-            
-            // Les données Performance sont déjà chargées via /api/alerts
+
+            if (tab === 'attrib') {
+                loadAttribProgrammable(false);
+            }
         }
         
         // Filtrer les alertes de performance
@@ -3563,6 +3752,7 @@ ADX: ${adxLink}`;
             renderLaunches();
             updateGlobalStats();
             renderPerformance();
+            loadAttribProgrammable(true);
 
             btn.disabled = false;
             btn.innerHTML = `
@@ -3673,11 +3863,12 @@ ADX: ${adxLink}`;
             trader_changed: { icon: '👤', label: 'Trader changé' },
             csm_changed: { icon: '👤', label: 'CSM changé' },
             commercial_changed: { icon: '👤', label: 'Commercial changé' },
-            lane_changed: { icon: '↔️', label: 'Colonne changée' }
+            lane_changed: { icon: '↔️', label: 'Colonne changée' },
+            attrib_programmable: { icon: '🏷️', label: 'Attrib programmable' }
         };
 
         const EVENT_FILTER_GROUPS = [
-            { label: 'Programmation', types: ['became_programmable', 'became_non_programmable', 'became_programmed', 'became_unprogrammed'] },
+            { label: 'Programmation', types: ['became_programmable', 'became_non_programmable', 'became_programmed', 'became_unprogrammed', 'attrib_programmable'] },
             { label: 'Live', types: ['became_live', 'became_offline'] },
             { label: 'Validation', types: ['checked', 'unchecked'] },
             { label: 'Bilan', types: ['bilan_ok', 'bilan_missing'] },
@@ -3926,6 +4117,7 @@ ADX: ${adxLink}`;
             renderPerformance();
             initActivityEventFilters();
             loadActivityLog(true);
+            loadAttribProgrammable(true);
             
             // Rafraîchir l'affichage toutes les 5 min (lecture BDD uniquement, pas de sync Trello)
             setInterval(() => loadActivityLog(true), 5 * 60 * 1000);

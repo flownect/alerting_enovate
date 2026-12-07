@@ -367,6 +367,16 @@ class CampaignTracker {
         ]);
     }
 
+    hasAssignedTrader(traderName) {
+        if (!traderName) return false;
+        const t = String(traderName).trim();
+        return t.length > 0 && t.toLowerCase() !== 'aucun';
+    }
+
+    isAttribProgrammableReady(state) {
+        return !!(state?.is_programmable && this.hasAssignedTrader(state?.trader_name));
+    }
+
     async detectAndLogEvents(current, oldState, now) {
         let count = 0;
 
@@ -389,6 +399,20 @@ class CampaignTracker {
             count++;
         }
 
+        // Transition "programmable + trader attribué" (l'un ou l'autre vient de basculer)
+        const wasReady = this.isAttribProgrammableReady(oldState);
+        const isReady = this.isAttribProgrammableReady(current);
+        if (!wasReady && isReady) {
+            await this.insertEvent(
+                current,
+                'attrib_programmable',
+                wasReady ? 'ready' : 'not_ready',
+                current.trader_name || '',
+                now
+            );
+            count++;
+        }
+
         return count;
     }
 
@@ -404,7 +428,7 @@ class CampaignTracker {
 
         let daysBefore = null;
         let bucket = null;
-        if (eventType === 'became_programmable') {
+        if (eventType === 'became_programmable' || eventType === 'attrib_programmable') {
             daysBefore = this.daysBeforeLaunch(state.campaign_start, detectedAt);
             bucket = this.delayBucket(daysBefore);
         }
@@ -596,6 +620,78 @@ class CampaignTracker {
             `, params);
 
             return result.rows;
+        } finally {
+            await this.disconnect();
+        }
+    }
+
+    /**
+     * Campagnes passées en programmable avec trader attribué (historique N jours).
+     * Priorité: event attrib_programmable ; fallback became_programmable / trader_changed.
+     */
+    async getAttribProgrammable({ days = 4 } = {}) {
+        const safeDays = Math.min(Math.max(parseInt(days, 10) || 4, 1), 30);
+
+        try {
+            await this.connect();
+            const result = await this.client.query(`
+                SELECT DISTINCT ON (tracker_key)
+                    id,
+                    tracker_key,
+                    tracker_id,
+                    campaign_id,
+                    campaign_name,
+                    COALESCE(
+                        NULLIF(TRIM(trader_name), ''),
+                        NULLIF(TRIM(new_value), '')
+                    ) AS trader_name,
+                    csm_name,
+                    commercial_name,
+                    event_type,
+                    detected_at AS attributed_at,
+                    days_before_launch,
+                    delay_bucket,
+                    campaign_start,
+                    campaign_end
+                FROM campaign_events
+                WHERE detected_at >= NOW() - ($1::text || ' days')::interval
+                  AND (
+                    event_type = 'attrib_programmable'
+                    OR (
+                        event_type = 'became_programmable'
+                        AND trader_name IS NOT NULL
+                        AND TRIM(trader_name) <> ''
+                        AND LOWER(TRIM(trader_name)) <> 'aucun'
+                    )
+                    OR (
+                        event_type = 'trader_changed'
+                        AND new_value IS NOT NULL
+                        AND TRIM(new_value) <> ''
+                        AND LOWER(TRIM(new_value)) <> 'aucun'
+                        AND (
+                            EXISTS (
+                                SELECT 1 FROM campaign_snapshots s
+                                WHERE s.tracker_key = campaign_events.tracker_key
+                                  AND s.is_programmable = true
+                            )
+                            OR EXISTS (
+                                SELECT 1 FROM campaign_events e2
+                                WHERE e2.tracker_key = campaign_events.tracker_key
+                                  AND e2.event_type = 'became_programmable'
+                                  AND e2.detected_at <= campaign_events.detected_at
+                            )
+                        )
+                    )
+                  )
+                ORDER BY tracker_key, detected_at DESC
+            `, [String(safeDays)]);
+
+            // Re-trier par date d'attribution (DISTINCT ON impose tracker_key en premier)
+            const rows = result.rows
+                .filter(r => this.hasAssignedTrader(r.trader_name))
+                .sort((a, b) => new Date(b.attributed_at) - new Date(a.attributed_at));
+
+            return rows;
         } finally {
             await this.disconnect();
         }

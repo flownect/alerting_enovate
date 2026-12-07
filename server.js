@@ -663,6 +663,35 @@ app.get('/api/campaign-events/activity', async (req, res) => {
     }
 });
 
+// Attributions programmable + trader (historique 4j par défaut)
+app.get('/api/attrib-programmable', async (req, res) => {
+    if (!process.env.DATABASE_URL) {
+        return res.status(503).json({
+            success: false,
+            error: 'Database not configured',
+            code: 'DB_MISSING'
+        });
+    }
+
+    try {
+        const days = parseInt(req.query.days, 10) || 4;
+        const tracker = new CampaignTracker(process.env.DATABASE_URL);
+        const rows = await tracker.getAttribProgrammable({ days });
+
+        res.json({
+            success: true,
+            days,
+            count: rows.length,
+            data: rows,
+            note: 'Basé sur le tracking horaire (7h-21h Paris). Historique limité aux événements déjà détectés en BDD.',
+            timestamp: new Date().toISOString()
+        });
+    } catch (error) {
+        log('API', `❌ Erreur attrib-programmable: ${error.message}`);
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
 app.get('/api/campaign-events/persons', async (req, res) => {
     if (!process.env.DATABASE_URL) {
         return res.status(503).json({ success: false, error: 'Database not configured' });
