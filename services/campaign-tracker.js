@@ -632,7 +632,8 @@ class CampaignTracker {
      * - si trader a changé depuis → first_trader + current_trader (affichage "A → B")
      */
     async getAttribProgrammable({ days = 4 } = {}) {
-        const safeDays = Math.min(Math.max(parseInt(days, 10) || 4, 1), 30);
+        // Jusqu'à ~3 mois : stats semaine + mois + mois précédent (calendaire)
+        const safeDays = Math.min(Math.max(parseInt(days, 10) || 4, 1), 93);
 
         try {
             await this.connect();

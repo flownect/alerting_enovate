@@ -385,8 +385,8 @@
                         Actualiser
                     </button>
                 </div>
-                <div id="attrib-by-day" class="hidden p-4 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-700/30">
-                    <!-- Compteurs par jour (4j) -->
+                <div id="attrib-by-day" class="hidden p-4 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-700/30 space-y-5">
+                    <!-- Compteurs 4j / semaine / mois / mois précédent -->
                 </div>
                 <div id="attrib-loading" class="hidden p-6 text-center text-gray-500 dark:text-gray-400">
                     Chargement des attributions…
@@ -2797,23 +2797,87 @@ ADX: ${adxLink}`;
             return label;
         }
 
-        function renderAttribByDay() {
-            const el = document.getElementById('attrib-by-day');
-            if (!el) return;
-
-            const dayKeys = [];
+        function getParisYmdParts(date = new Date()) {
             const formatter = new Intl.DateTimeFormat('en-CA', {
                 timeZone: 'Europe/Paris',
                 year: 'numeric',
                 month: '2-digit',
                 day: '2-digit'
             });
-            // Construire J-3 → J0 en calendrier Paris
-            const partsNow = formatter.formatToParts(new Date());
-            const y = +partsNow.find(p => p.type === 'year').value;
-            const m = +partsNow.find(p => p.type === 'month').value;
-            const d = +partsNow.find(p => p.type === 'day').value;
+            const parts = formatter.formatToParts(date);
+            return {
+                y: +parts.find(p => p.type === 'year').value,
+                m: +parts.find(p => p.type === 'month').value,
+                d: +parts.find(p => p.type === 'day').value
+            };
+        }
+
+        function parisWeekdayMon0(date = new Date()) {
+            // 0=lundi … 6=dimanche (semaine calendaire FR)
+            const wd = new Intl.DateTimeFormat('en-US', {
+                timeZone: 'Europe/Paris',
+                weekday: 'short'
+            }).format(date);
+            const map = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 };
+            return map[wd] ?? 0;
+        }
+
+        function summarizeAttribRows(rows) {
+            let count = 0;
+            let amount = 0;
+            for (const row of rows) {
+                count += 1;
+                amount += getCampaignAmountFromCards(findTrelloCardsForAttrib(row));
+            }
+            return { count, amount };
+        }
+
+        function filterAttribRowsByDayKey(rows, predicate) {
+            return rows.filter(row => {
+                const key = parisDayKey(row.attributed_at);
+                return key && predicate(key);
+            });
+        }
+
+        function renderAttribStatCard({ title, subtitle, count, amount, color = 'teal' }) {
+            const colors = {
+                teal: 'text-teal-700 dark:text-teal-300',
+                blue: 'text-blue-700 dark:text-blue-300',
+                indigo: 'text-indigo-700 dark:text-indigo-300',
+                violet: 'text-violet-700 dark:text-violet-300'
+            };
+            const bar = {
+                teal: 'bg-teal-500',
+                blue: 'bg-blue-500',
+                indigo: 'bg-indigo-500',
+                violet: 'bg-violet-500'
+            };
+            return `
+                <div class="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-600 p-3">
+                    <div class="text-xs text-gray-500 dark:text-gray-400 mb-1">${title}</div>
+                    ${subtitle ? `<div class="text-[11px] text-gray-400 dark:text-gray-500 mb-1">${subtitle}</div>` : ''}
+                    <div class="text-2xl font-bold ${colors[color] || colors.teal}">${count}</div>
+                    <div class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">${count <= 1 ? 'campagne' : 'campagnes'}${amount > 0 ? ` · ${formatCampaignAmount(amount)}` : ''}</div>
+                    <div class="mt-2 h-1.5 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
+                        <div class="h-full ${bar[color] || bar.teal} rounded-full" style="width:${count > 0 ? 100 : 0}%"></div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderAttribByDay() {
+            const el = document.getElementById('attrib-by-day');
+            if (!el) return;
+
+            const allRows = attribProgrammableAllRows.length
+                ? attribProgrammableAllRows
+                : attribProgrammableRows;
+
+            const { y, m, d } = getParisYmdParts();
             const base = new Date(Date.UTC(y, m - 1, d));
+
+            // J-3 → J0 calendaire Paris
+            const dayKeys = [];
             for (let i = 3; i >= 0; i--) {
                 const day = new Date(base);
                 day.setUTCDate(base.getUTCDate() - i);
@@ -2822,38 +2886,96 @@ ADX: ${adxLink}`;
 
             const counts = Object.fromEntries(dayKeys.map(k => [k, 0]));
             const amounts = Object.fromEntries(dayKeys.map(k => [k, 0]));
-            for (const row of attribProgrammableRows) {
+            for (const row of allRows) {
                 const key = parisDayKey(row.attributed_at);
                 if (key && counts[key] != null) {
                     counts[key] += 1;
-                    const amt = getCampaignAmountFromCards(findTrelloCardsForAttrib(row));
-                    amounts[key] += amt;
+                    amounts[key] += getCampaignAmountFromCards(findTrelloCardsForAttrib(row));
                 }
             }
-
             const maxCount = Math.max(1, ...Object.values(counts));
+
+            // Semaine calendaire en cours (lundi → dimanche, Europe/Paris)
+            const mondayOffset = parisWeekdayMon0();
+            const weekStart = new Date(base);
+            weekStart.setUTCDate(base.getUTCDate() - mondayOffset);
+            const weekEnd = new Date(weekStart);
+            weekEnd.setUTCDate(weekStart.getUTCDate() + 6);
+            const weekStartKey = weekStart.toISOString().slice(0, 10);
+            const weekEndKey = weekEnd.toISOString().slice(0, 10);
+            const weekRows = filterAttribRowsByDayKey(allRows, key => key >= weekStartKey && key <= weekEndKey);
+            const weekStats = summarizeAttribRows(weekRows);
+
+            // Mois calendaire en cours
+            const monthPrefix = `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}`;
+            const monthRows = filterAttribRowsByDayKey(allRows, key => key.startsWith(monthPrefix));
+            const monthStats = summarizeAttribRows(monthRows);
+            const monthLabel = new Date(y, m - 1, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+
+            // Mois calendaire précédent
+            const prev = new Date(Date.UTC(y, m - 2, 1));
+            const py = prev.getUTCFullYear();
+            const pm = prev.getUTCMonth() + 1;
+            const prevPrefix = `${String(py).padStart(4, '0')}-${String(pm).padStart(2, '0')}`;
+            const prevRows = filterAttribRowsByDayKey(allRows, key => key.startsWith(prevPrefix));
+            const prevStats = summarizeAttribRows(prevRows);
+            const prevLabel = new Date(py, pm - 1, 1).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' });
+
+            const weekSub = `${weekStart.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })} → ${weekEnd.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}`;
+
             el.classList.remove('hidden');
             el.innerHTML = `
-                <div class="flex items-center justify-between mb-3">
-                    <h4 class="text-sm font-semibold text-gray-800 dark:text-gray-200">Campagnes attribuées / jour (4j)</h4>
-                    <span class="text-xs text-gray-500 dark:text-gray-400">Total: ${attribProgrammableRows.length}</span>
-                </div>
-                <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-                    ${dayKeys.map(key => {
-                        const n = counts[key] || 0;
-                        const amt = amounts[key] || 0;
-                        const pct = Math.round((n / maxCount) * 100);
-                        return `
-                            <div class="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-600 p-3">
-                                <div class="text-xs text-gray-500 dark:text-gray-400 mb-1">${formatParisDayLabel(key)}</div>
-                                <div class="text-2xl font-bold text-teal-700 dark:text-teal-300">${n}</div>
-                                <div class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">${n <= 1 ? 'campagne' : 'campagnes'}${amt > 0 ? ` · ${formatCampaignAmount(amt)}` : ''}</div>
-                                <div class="mt-2 h-1.5 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
-                                    <div class="h-full bg-teal-500 rounded-full" style="width:${pct}%"></div>
+                <div>
+                    <div class="flex items-center justify-between mb-3">
+                        <h4 class="text-sm font-semibold text-gray-800 dark:text-gray-200">Campagnes attribuées / jour (4j)</h4>
+                        <span class="text-xs text-gray-500 dark:text-gray-400">Liste ci-dessous: 4j</span>
+                    </div>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        ${dayKeys.map(key => {
+                            const n = counts[key] || 0;
+                            const amt = amounts[key] || 0;
+                            const pct = Math.round((n / maxCount) * 100);
+                            return `
+                                <div class="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-600 p-3">
+                                    <div class="text-xs text-gray-500 dark:text-gray-400 mb-1">${formatParisDayLabel(key)}</div>
+                                    <div class="text-2xl font-bold text-teal-700 dark:text-teal-300">${n}</div>
+                                    <div class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">${n <= 1 ? 'campagne' : 'campagnes'}${amt > 0 ? ` · ${formatCampaignAmount(amt)}` : ''}</div>
+                                    <div class="mt-2 h-1.5 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
+                                        <div class="h-full bg-teal-500 rounded-full" style="width:${pct}%"></div>
+                                    </div>
                                 </div>
-                            </div>
-                        `;
-                    }).join('')}
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+                <div>
+                    <div class="flex items-center justify-between mb-3">
+                        <h4 class="text-sm font-semibold text-gray-800 dark:text-gray-200">Synthèse calendaire</h4>
+                        <span class="text-xs text-gray-500 dark:text-gray-400">Semaine / mois / mois précédent</span>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        ${renderAttribStatCard({
+                            title: 'Semaine en cours',
+                            subtitle: weekSub,
+                            count: weekStats.count,
+                            amount: weekStats.amount,
+                            color: 'blue'
+                        })}
+                        ${renderAttribStatCard({
+                            title: 'Mois en cours',
+                            subtitle: monthLabel,
+                            count: monthStats.count,
+                            amount: monthStats.amount,
+                            color: 'indigo'
+                        })}
+                        ${renderAttribStatCard({
+                            title: 'Mois précédent',
+                            subtitle: prevLabel,
+                            count: prevStats.count,
+                            amount: prevStats.amount,
+                            color: 'violet'
+                        })}
+                    </div>
                 </div>
             `;
         }
@@ -2915,17 +3037,41 @@ ADX: ${adxLink}`;
             if (empty) empty.classList.add('hidden');
 
             try {
-                const res = await fetch('/api/attrib-programmable?days=4');
+                // Assez large pour mois en cours + mois précédent (calendaire)
+                const { y, m, d } = getParisYmdParts();
+                const startPrevMonth = new Date(Date.UTC(y, m - 2, 1));
+                const todayUtc = new Date(Date.UTC(y, m - 1, d));
+                const spanDays = Math.max(
+                    4,
+                    Math.ceil((todayUtc - startPrevMonth) / (24 * 60 * 60 * 1000)) + 1
+                );
+                const res = await fetch(`/api/attrib-programmable?days=${spanDays}`);
                 const data = await res.json();
                 if (!res.ok || !data.success) {
                     throw new Error(data.error || `HTTP ${res.status}`);
                 }
-                attribProgrammableRows = data.data || [];
+                attribProgrammableAllRows = data.data || [];
+
+                // Liste cartes = 4 derniers jours calendaires Paris
+                const dayKeys4 = [];
+                const base = todayUtc;
+                for (let i = 3; i >= 0; i--) {
+                    const day = new Date(base);
+                    day.setUTCDate(base.getUTCDate() - i);
+                    dayKeys4.push(day.toISOString().slice(0, 10));
+                }
+                const set4 = new Set(dayKeys4);
+                attribProgrammableRows = attribProgrammableAllRows.filter(row => {
+                    const key = parisDayKey(row.attributed_at);
+                    return key && set4.has(key);
+                });
+
                 if (countEl) countEl.textContent = attribProgrammableRows.length;
                 renderAttribProgrammable();
             } catch (e) {
                 console.error('Attrib programmable:', e);
                 attribProgrammableRows = [];
+                attribProgrammableAllRows = [];
                 if (countEl) countEl.textContent = '0';
                 if (container) {
                     container.innerHTML = `<div class="p-4 text-sm text-red-600 dark:text-red-400">Erreur chargement attributions: ${e.message}</div>`;
@@ -2946,13 +3092,18 @@ ADX: ${adxLink}`;
             if (countEl) countEl.textContent = attribProgrammableRows.length;
 
             const byDayEl = document.getElementById('attrib-by-day');
-            if (!attribProgrammableRows.length) {
+            // Stats toujours affichées dès qu'on a de la data large (semaine/mois)
+            if (!attribProgrammableAllRows.length && !attribProgrammableRows.length) {
                 if (empty) empty.classList.remove('hidden');
                 if (byDayEl) byDayEl.classList.add('hidden');
                 return;
             }
-            if (empty) empty.classList.add('hidden');
+            if (empty) {
+                if (attribProgrammableRows.length) empty.classList.add('hidden');
+                else empty.classList.remove('hidden');
+            }
             renderAttribByDay();
+            if (!attribProgrammableRows.length) return;
 
             const now = today();
             for (const row of attribProgrammableRows) {
@@ -3294,6 +3445,7 @@ ADX: ${adxLink}`;
         // Switch between main tabs (Alerts / Performance / Traders / Launches / Attrib)
         let currentMainTab = 'alerts';
         let attribProgrammableRows = [];
+        let attribProgrammableAllRows = [];
         function switchMainTab(tab) {
             currentMainTab = tab;
             
