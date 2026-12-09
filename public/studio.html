@@ -6,39 +6,57 @@
     <title>Studio Planner - E-NOVATE</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        .tab-active { color: #2563eb; border-bottom-color: #2563eb; }
+        .kind-id { background: #dbeafe; color: #1e40af; }
+        .kind-push { background: #fce7f3; color: #9d174d; }
+        .kind-other { background: #f3f4f6; color: #374151; }
+        .dark .kind-id { background: rgba(30,64,175,.35); color: #93c5fd; }
+        .dark .kind-push { background: rgba(157,23,77,.35); color: #f9a8d4; }
+        .dark .kind-other { background: rgba(55,65,81,.6); color: #d1d5db; }
+        .nova-live { border-top: 3px solid #16a34a; }
+        .nova-prog { border-top: 3px solid #2563eb; }
+        .nova-able { border-top: 3px solid #059669; }
+        .nova-unk { border-top: 3px solid #9ca3af; }
+    </style>
 </head>
 <body class="bg-gray-50 dark:bg-gray-900 min-h-screen">
     <header class="bg-white dark:bg-gray-800 shadow-sm border-b border-gray-200 dark:border-gray-700">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+        <div class="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-4">
             <div class="flex items-center justify-between gap-4 flex-wrap">
                 <div class="flex items-center gap-4">
                     <a href="/dashboard.html" class="text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white">
                         <i class="fas fa-arrow-left"></i>
                     </a>
-                    <h1 class="text-2xl font-bold text-gray-900 dark:text-white">
-                        Studio Planner
-                    </h1>
+                    <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Studio Planner</h1>
                 </div>
                 <button
                     id="refresh-btn"
-                    onclick="loadBoard()"
-                    class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium"
+                    onclick="refreshCurrent()"
+                    class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium disabled:opacity-50"
                 >
                     <i class="fas fa-sync-alt mr-2"></i>Actualiser
                 </button>
             </div>
-            <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
-                Tickets Planner par colonne, avec statut Nova (lecture seule).
-            </p>
+            <nav class="mt-4 flex gap-1 border-b border-gray-200 dark:border-gray-700">
+                <button id="tab-dashboard" onclick="switchTab('dashboard')"
+                    class="px-4 py-2 text-sm font-semibold border-b-2 tab-active">
+                    Tableau de bord
+                </button>
+                <button id="tab-board" onclick="switchTab('board')"
+                    class="px-4 py-2 text-sm font-semibold text-gray-500 dark:text-gray-400 border-b-2 border-transparent hover:text-gray-700 dark:hover:text-gray-300">
+                    Board Nova
+                </button>
+            </nav>
         </div>
     </header>
 
-    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <main class="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
         <div id="status-bar" class="mb-4 text-sm text-gray-600 dark:text-gray-400"></div>
 
-        <div id="loading" class="text-center py-12">
+        <div id="loading" class="hidden text-center py-12">
             <div class="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
-            <p class="mt-4 text-gray-600 dark:text-gray-400">Chargement Planner + Nova…</p>
+            <p class="mt-4 text-gray-600 dark:text-gray-400">Chargement…</p>
         </div>
 
         <div id="error" class="hidden bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4 mb-6">
@@ -51,33 +69,50 @@
             </div>
         </div>
 
-        <div id="table-wrap" class="hidden overflow-x-auto bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm">
-            <table class="min-w-full text-sm">
-                <thead class="bg-gray-100 dark:bg-gray-700/60 text-left text-gray-700 dark:text-gray-200">
-                    <tr>
-                        <th class="px-4 py-3 font-semibold">Statut Nova</th>
-                        <th class="px-4 py-3 font-semibold">Colonne Planner</th>
-                        <th class="px-4 py-3 font-semibold">ID Nova</th>
-                        <th class="px-4 py-3 font-semibold">Ticket</th>
-                    </tr>
-                </thead>
-                <tbody id="rows" class="divide-y divide-gray-200 dark:divide-gray-700"></tbody>
-            </table>
+        <!-- Dashboard -->
+        <div id="panel-dashboard" class="space-y-6">
+            <section>
+                <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-3">Vue globale</h2>
+                <div id="global-cards" class="grid md:grid-cols-2 xl:grid-cols-4 gap-4"></div>
+            </section>
+            <section>
+                <div class="flex items-center justify-between mb-3 gap-2 flex-wrap">
+                    <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Par personne</h2>
+                    <label class="text-sm text-gray-600 dark:text-gray-400 flex items-center gap-2">
+                        <input type="checkbox" id="filter-id-only" class="rounded" onchange="renderPeople()">
+                        Focus [ID] seulement
+                    </label>
+                </div>
+                <div id="people-table-wrap" class="overflow-x-auto bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm">
+                    <table class="min-w-full text-sm">
+                        <thead class="bg-gray-100 dark:bg-gray-700/60 text-left text-gray-700 dark:text-gray-200">
+                            <tr id="people-head"></tr>
+                        </thead>
+                        <tbody id="people-rows" class="divide-y divide-gray-200 dark:divide-gray-700"></tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+
+        <!-- Board Nova -->
+        <div id="panel-board" class="hidden">
+            <div id="nova-board" class="grid lg:grid-cols-4 md:grid-cols-2 gap-4"></div>
         </div>
     </main>
 
     <script>
-        function statusBadge(status, matched) {
-            const map = {
-                Live: 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300',
-                'Programmé': 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300',
-                Programmable: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
-                inconnu: 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300'
-            };
-            const cls = map[status] || map.inconnu;
-            const label = matched ? status : (status === 'inconnu' ? 'non trouvé' : status);
-            return `<span class="inline-flex px-2 py-0.5 rounded text-xs font-medium ${cls}">${escapeHtml(label)}</span>`;
-        }
+        let currentTab = 'dashboard';
+        let dashData = null;
+        let boardData = null;
+
+        const COL_LABELS = {
+            demandes: 'Demandes',
+            attente: 'Attente validation',
+            en_cours: 'En cours',
+            modifications: 'Modifs demandées'
+        };
+        const KIND_LABELS = { id: '[ID]', push: '[PUSH]', other: 'Autres' };
+        const FOCUS_COLS = ['demandes', 'attente', 'en_cours', 'modifications'];
 
         function escapeHtml(s) {
             return String(s ?? '')
@@ -89,78 +124,287 @@
 
         function hintForCode(code) {
             if (code === 'MS_CONFIG_MISSING') {
-                return 'Renseigne MS_CLIENT_ID et MS_CLIENT_SECRET dans .env (App Entra ID + consent Tasks.Read.All).';
+                return 'Renseigne MS_CLIENT_ID / MS_CLIENT_SECRET dans .env.';
             }
             if (code === 'MS_AUTH_FAILED' || code === 'MS_GRAPH_FORBIDDEN') {
-                return 'Vérifie le secret Azure et le consent admin Tasks.Read.All sur le tenant.';
+                return 'Vérifie le secret Azure et le consent admin (Tasks.Read.All / Tasks.ReadWrite.All pour OKMEL).';
             }
             return '';
         }
 
-        async function loadBoard() {
-            const loading = document.getElementById('loading');
-            const error = document.getElementById('error');
-            const tableWrap = document.getElementById('table-wrap');
-            const rows = document.getElementById('rows');
-            const statusBar = document.getElementById('status-bar');
-            const btn = document.getElementById('refresh-btn');
+        function switchTab(tab) {
+            currentTab = tab;
+            document.getElementById('panel-dashboard').classList.toggle('hidden', tab !== 'dashboard');
+            document.getElementById('panel-board').classList.toggle('hidden', tab !== 'board');
 
-            loading.classList.remove('hidden');
-            error.classList.add('hidden');
-            tableWrap.classList.add('hidden');
-            rows.innerHTML = '';
-            statusBar.textContent = '';
-            btn.disabled = true;
+            const dashBtn = document.getElementById('tab-dashboard');
+            const boardBtn = document.getElementById('tab-board');
+            dashBtn.classList.toggle('tab-active', tab === 'dashboard');
+            dashBtn.classList.toggle('text-gray-500', tab !== 'dashboard');
+            boardBtn.classList.toggle('tab-active', tab === 'board');
+            boardBtn.classList.toggle('text-gray-500', tab !== 'board');
+            boardBtn.classList.toggle('border-transparent', tab !== 'board');
+            dashBtn.classList.toggle('border-transparent', tab !== 'dashboard');
 
-            try {
-                const res = await fetch('/api/studio/planner');
-                const data = await res.json();
+            if (tab === 'dashboard' && !dashData) loadDashboard();
+            if (tab === 'board' && !boardData) loadBoard();
+        }
 
-                if (!res.ok || !data.success) {
-                    document.getElementById('error-message').textContent = data.error || `Erreur HTTP ${res.status}`;
-                    document.getElementById('error-hint').textContent = hintForCode(data.code);
-                    error.classList.remove('hidden');
-                    return;
-                }
-
-                const flat = [];
-                for (const col of data.columns || []) {
-                    for (const task of col.tasks || []) {
-                        flat.push({ column: col.name, ...task });
-                    }
-                }
-
-                if (!flat.length) {
-                    statusBar.textContent = `Plan ${data.planId} — aucune tâche.`;
-                    tableWrap.classList.remove('hidden');
-                    rows.innerHTML = `<tr><td colspan="4" class="px-4 py-8 text-center text-gray-500">Aucun ticket dans ce plan.</td></tr>`;
-                    return;
-                }
-
-                const matched = flat.filter(t => t.matched).length;
-                statusBar.textContent = `${flat.length} tickets · ${data.columns.length} colonnes · ${matched} matchés Nova · ${new Date(data.timestamp).toLocaleString('fr-FR')}`;
-
-                rows.innerHTML = flat.map(t => `
-                    <tr class="hover:bg-gray-50 dark:hover:bg-gray-700/40">
-                        <td class="px-4 py-3 whitespace-nowrap">${statusBadge(t.novaStatus, t.matched)}</td>
-                        <td class="px-4 py-3 text-gray-800 dark:text-gray-200">${escapeHtml(t.column)}</td>
-                        <td class="px-4 py-3 font-mono text-xs text-gray-600 dark:text-gray-300">${escapeHtml(t.novaId || '—')}</td>
-                        <td class="px-4 py-3 text-gray-900 dark:text-white">${escapeHtml(t.title)}</td>
-                    </tr>
-                `).join('');
-
-                tableWrap.classList.remove('hidden');
-            } catch (e) {
-                document.getElementById('error-message').textContent = e.message || 'Erreur réseau';
-                document.getElementById('error-hint').textContent = '';
-                error.classList.remove('hidden');
-            } finally {
-                loading.classList.add('hidden');
-                btn.disabled = false;
+        function refreshCurrent() {
+            if (currentTab === 'dashboard') {
+                dashData = null;
+                loadDashboard();
+            } else {
+                boardData = null;
+                loadBoard();
             }
         }
 
-        loadBoard();
+        function setLoading(on) {
+            document.getElementById('loading').classList.toggle('hidden', !on);
+            document.getElementById('refresh-btn').disabled = on;
+            if (on) document.getElementById('error').classList.add('hidden');
+        }
+
+        function showError(msg, hint) {
+            document.getElementById('error-message').textContent = msg;
+            document.getElementById('error-hint').textContent = hint || '';
+            document.getElementById('error').classList.remove('hidden');
+        }
+
+        function kindChip(kind, n) {
+            const cls = kind === 'id' ? 'kind-id' : kind === 'push' ? 'kind-push' : 'kind-other';
+            return `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium ${cls}" title="${KIND_LABELS[kind]}">${KIND_LABELS[kind]} <strong>${n}</strong></span>`;
+        }
+
+        function jLine(block, kindFilter) {
+            const kinds = kindFilter ? [kindFilter] : ['id', 'push', 'other'];
+            return ['j0', 'j1', 'j2'].map(j => {
+                const sum = kinds.reduce((s, k) => s + (block[j]?.[k] || 0), 0);
+                if (!sum) return `<span class="text-gray-300 dark:text-gray-600">${j.toUpperCase()} 0</span>`;
+                return `<span class="font-medium text-amber-700 dark:text-amber-300">${j.toUpperCase()} ${sum}</span>`;
+            }).join(' · ');
+        }
+
+        function renderGlobal() {
+            const wrap = document.getElementById('global-cards');
+            if (!dashData?.dashboard?.global) {
+                wrap.innerHTML = '';
+                return;
+            }
+            const g = dashData.dashboard.global;
+            wrap.innerHTML = FOCUS_COLS.map(col => {
+                const block = g[col];
+                const t = block.total;
+                return `
+                <div class="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-4 shadow-sm">
+                    <div class="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">${escapeHtml(COL_LABELS[col])}</div>
+                    <div class="mt-2 text-3xl font-bold text-gray-900 dark:text-white">${t.total}</div>
+                    <div class="mt-3 flex flex-wrap gap-1.5">
+                        ${kindChip('id', t.id)}
+                        ${kindChip('push', t.push)}
+                        ${kindChip('other', t.other)}
+                    </div>
+                    <div class="mt-3 text-xs text-gray-600 dark:text-gray-400">${jLine(block)}</div>
+                    <div class="mt-1 text-xs text-blue-700 dark:text-blue-300">[ID] J0–J2 : ${jLine(block, 'id')}</div>
+                </div>`;
+            }).join('');
+        }
+
+        function renderPeople() {
+            const head = document.getElementById('people-head');
+            const rows = document.getElementById('people-rows');
+            const idOnly = document.getElementById('filter-id-only').checked;
+            const people = dashData?.dashboard?.people || [];
+
+            head.innerHTML = `
+                <th class="px-3 py-3 font-semibold sticky left-0 bg-gray-100 dark:bg-gray-700/60">Personne</th>
+                ${FOCUS_COLS.map(c => `
+                    <th class="px-3 py-3 font-semibold text-center" colspan="${idOnly ? 1 : 3}">${escapeHtml(COL_LABELS[c])}</th>
+                `).join('')}
+            `;
+
+            // sub header
+            const sub = document.createElement('tr');
+            sub.className = 'bg-gray-50 dark:bg-gray-750 text-xs text-gray-500';
+            sub.innerHTML = `<th class="px-3 py-1"></th>` + FOCUS_COLS.map(() => {
+                if (idOnly) return `<th class="px-2 py-1 text-center">[ID] / J0–J2</th>`;
+                return `
+                    <th class="px-2 py-1 text-center">[ID]</th>
+                    <th class="px-2 py-1 text-center">[PUSH]</th>
+                    <th class="px-2 py-1 text-center">Autres</th>`;
+            }).join('');
+            // inject after head: rebuild thead
+            const thead = head.parentElement;
+            [...thead.querySelectorAll('tr')].forEach((tr, i) => { if (i > 0) tr.remove(); });
+            thead.appendChild(sub);
+
+            if (!people.length) {
+                rows.innerHTML = `<tr><td colspan="20" class="px-4 py-8 text-center text-gray-500">Aucune personne assignée sur les colonnes suivies.</td></tr>`;
+                return;
+            }
+
+            rows.innerHTML = people.map(p => {
+                const cells = FOCUS_COLS.map(col => {
+                    const b = p.columns[col];
+                    if (idOnly) {
+                        const n = b.total.id || 0;
+                        return `<td class="px-2 py-2 text-center">
+                            <div class="font-semibold ${n ? 'text-blue-700 dark:text-blue-300' : 'text-gray-300'}">${n}</div>
+                            <div class="text-[10px] mt-0.5">${jLine(b, 'id')}</div>
+                        </td>`;
+                    }
+                    return ['id', 'push', 'other'].map(k => {
+                        const n = b.total[k] || 0;
+                        const j = ['j0','j1','j2'].map(j => b[j][k] || 0);
+                        const jTxt = (j[0] || j[1] || j[2])
+                            ? `J0 ${j[0]} · J1 ${j[1]} · J2 ${j[2]}`
+                            : '';
+                        return `<td class="px-2 py-2 text-center align-top">
+                            <div class="font-semibold ${n ? 'text-gray-900 dark:text-white' : 'text-gray-300'}">${n}</div>
+                            ${jTxt ? `<div class="text-[10px] text-amber-700 dark:text-amber-300 mt-0.5">${jTxt}</div>` : ''}
+                        </td>`;
+                    }).join('');
+                }).join('');
+
+                return `<tr class="hover:bg-gray-50 dark:hover:bg-gray-700/40">
+                    <td class="px-3 py-2 font-medium text-gray-900 dark:text-white sticky left-0 bg-white dark:bg-gray-800">${escapeHtml(p.name)}</td>
+                    ${cells}
+                </tr>`;
+            }).join('');
+        }
+
+        async function loadDashboard() {
+            setLoading(true);
+            document.getElementById('status-bar').textContent = '';
+            try {
+                const res = await fetch('/api/studio/dashboard');
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                    showError(data.error || `HTTP ${res.status}`, hintForCode(data.code));
+                    return;
+                }
+                dashData = data;
+                const d = data.dashboard;
+                const stored = data.storage?.stored
+                    ? ` · stocké (${data.storage.tasks} tasks)`
+                    : (data.storage?.error ? ` · stockage: ${data.storage.error}` : '');
+                document.getElementById('status-bar').textContent =
+                    `${d.focusTaskCount} tickets (Demandes / Attente / En cours / Modifs) · ${d.people.length} personnes · ${new Date(data.timestamp).toLocaleString('fr-FR')}${stored}`;
+                renderGlobal();
+                renderPeople();
+            } catch (e) {
+                showError(e.message || 'Erreur réseau', '');
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        function novaColClass(name) {
+            if (name === 'Live') return 'nova-live';
+            if (name === 'Programmé') return 'nova-prog';
+            if (name === 'Programmable') return 'nova-able';
+            return 'nova-unk';
+        }
+
+        function kindBadge(kind) {
+            const cls = kind === 'id' ? 'kind-id' : kind === 'push' ? 'kind-push' : 'kind-other';
+            return `<span class="inline-flex px-1.5 py-0.5 rounded text-[10px] font-semibold ${cls}">${KIND_LABELS[kind] || kind}</span>`;
+        }
+
+        function renderBoard() {
+            const wrap = document.getElementById('nova-board');
+            const cols = boardData?.columns || [];
+            wrap.innerHTML = cols.map(col => `
+                <div class="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm ${novaColClass(col.id)} flex flex-col min-h-[200px]">
+                    <div class="px-3 py-2 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
+                        <h3 class="font-semibold text-gray-900 dark:text-white text-sm">${escapeHtml(col.name)}</h3>
+                        <span class="text-xs text-gray-500">${col.tasks.length}</span>
+                    </div>
+                    <div class="p-2 space-y-2 flex-1 max-h-[70vh] overflow-y-auto">
+                        ${col.tasks.length ? col.tasks.map(t => cardHtml(t)).join('') : '<p class="text-xs text-gray-400 p-2">Aucun ticket</p>'}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function cardHtml(t) {
+            const assignees = (t.assignees || []).map(a => a.name).join(', ') || '—';
+            const j = t.jBucket ? `<span class="text-[10px] font-medium text-amber-700 dark:text-amber-300">${escapeHtml(t.jBucket)}</span>` : '';
+            return `
+            <div class="border border-gray-200 dark:border-gray-600 rounded-md p-2.5 bg-gray-50 dark:bg-gray-900/40" data-task-id="${escapeHtml(t.id)}">
+                <div class="flex items-start justify-between gap-2">
+                    <p class="text-sm text-gray-900 dark:text-white leading-snug">${escapeHtml(t.title)}</p>
+                    ${kindBadge(t.kind)}
+                </div>
+                <div class="mt-1.5 flex flex-wrap gap-x-2 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
+                    ${t.novaId ? `<span class="font-mono">#${escapeHtml(t.novaId)}</span>` : ''}
+                    <span>${escapeHtml(t.plannerColumn || '')}</span>
+                    <span>${escapeHtml(assignees)}</span>
+                    ${j}
+                </div>
+                <button
+                    type="button"
+                    class="mt-2 w-full text-xs font-semibold px-2 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
+                    onclick="moveToOkmel('${escapeHtml(t.id)}', this)"
+                    data-etag="${escapeHtml(t.etag || '')}"
+                >
+                    → OKMEL
+                </button>
+            </div>`;
+        }
+
+        async function moveToOkmel(taskId, btn) {
+            if (!confirm('Déplacer ce ticket vers OKMEL ?')) return;
+            const etag = btn.getAttribute('data-etag') || null;
+            btn.disabled = true;
+            btn.textContent = '…';
+            try {
+                const res = await fetch(`/api/studio/tasks/${encodeURIComponent(taskId)}/okmel`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ etag })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                    alert((data.error || 'Échec') + (data.hint ? '\n' + data.hint : ''));
+                    btn.disabled = false;
+                    btn.textContent = '→ OKMEL';
+                    return;
+                }
+                const card = btn.closest('[data-task-id]');
+                if (card) card.remove();
+                boardData = null;
+            } catch (e) {
+                alert(e.message || 'Erreur réseau');
+                btn.disabled = false;
+                btn.textContent = '→ OKMEL';
+            }
+        }
+
+        async function loadBoard() {
+            setLoading(true);
+            document.getElementById('status-bar').textContent = '';
+            try {
+                const res = await fetch('/api/studio/planner');
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                    showError(data.error || `HTTP ${res.status}`, hintForCode(data.code));
+                    return;
+                }
+                boardData = data;
+                const n = (data.columns || []).reduce((s, c) => s + c.tasks.length, 0);
+                document.getElementById('status-bar').textContent =
+                    `${n} tickets · colonnes par statut Nova · ${new Date(data.timestamp).toLocaleString('fr-FR')}`;
+                renderBoard();
+            } catch (e) {
+                showError(e.message || 'Erreur réseau', '');
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        loadDashboard();
     </script>
 </body>
 </html>

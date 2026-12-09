@@ -12,6 +12,7 @@ const cron = require('node-cron');
 const { startScheduler } = require('./services/slack-scheduler');
 const { generateAlerts } = require('./services/alert-generator');
 const microsoftPlanner = require('./services/microsoft-planner');
+const { StudioDashboard, buildDashboard } = require('./services/studio-dashboard');
 const adxStatus = require('./services/adx-status');
 
 // Timeout pour les requêtes API (120 secondes)
@@ -358,60 +359,138 @@ function buildTrelloCardIndex(trelloPayload) {
     return { byId, cards };
 }
 
-// Studio Planner : board + statut Nova (lecture seule)
-app.get('/api/studio/planner', async (req, res) => {
+function studioConfigError(res) {
+    const { missing } = microsoftPlanner.getConfig();
+    return res.status(503).json({
+        success: false,
+        error: `Configuration Microsoft manquante: ${missing.join(', ')}`,
+        code: 'MS_CONFIG_MISSING',
+        missing,
+        timestamp: new Date().toISOString()
+    });
+}
+
+async function loadStudioBoardWithNova() {
+    const trelloUrl = `${NOVA_URL_PROD}/api/trello?api_key=${NOVA_API_KEY}&cache=1`;
+    const [board, trelloResponse] = await Promise.all([
+        microsoftPlanner.getBoard(),
+        fetch(trelloUrl)
+    ]);
+
+    if (!trelloResponse.ok) {
+        throw new Error(`Trello Nova HTTP ${trelloResponse.status}`);
+    }
+    const trelloRaw = await trelloResponse.json();
+    const { byId } = buildTrelloCardIndex(trelloRaw);
+
+    const columns = board.columns.map(col => ({
+        id: col.id,
+        name: col.name,
+        key: col.key,
+        tasks: col.tasks.map(task => {
+            const novaId = task.novaId || extractNovaIdFromTitle(task.title);
+            const card = novaId ? byId.get(String(novaId)) : null;
+            return {
+                ...task,
+                novaId: novaId || null,
+                novaStatus: deriveNovaStatus(card),
+                matched: !!card
+            };
+        })
+    }));
+
+    return { planId: board.planId, columns, buckets: board.buckets };
+}
+
+/** Dashboard Studio : par personne / [ID]|[PUSH]|autres / J0–J2 + stockage */
+app.get('/api/studio/dashboard', async (req, res) => {
     try {
-        if (!microsoftPlanner.isConfigured()) {
-            const { missing } = microsoftPlanner.getConfig();
-            return res.status(503).json({
-                success: false,
-                error: `Configuration Microsoft manquante: ${missing.join(', ')}`,
-                code: 'MS_CONFIG_MISSING',
-                missing,
-                timestamp: new Date().toISOString()
-            });
-        }
+        if (!microsoftPlanner.isConfigured()) return studioConfigError(res);
 
-        log('Studio', '→ Chargement Planner + Trello…');
+        log('Studio', '→ Dashboard Planner…');
         const startTime = Date.now();
+        const board = await microsoftPlanner.getBoard();
+        const dashboard = buildDashboard(board);
 
-        const trelloUrl = `${NOVA_URL_PROD}/api/trello?api_key=${NOVA_API_KEY}&cache=1`;
-        const [board, trelloResponse] = await Promise.all([
-            microsoftPlanner.getBoard(),
-            fetch(trelloUrl)
-        ]);
-
-        if (!trelloResponse.ok) {
-            throw new Error(`Trello Nova HTTP ${trelloResponse.status}`);
+        let storage = { stored: false };
+        if (process.env.DATABASE_URL) {
+            try {
+                const studioDb = new StudioDashboard(process.env.DATABASE_URL);
+                storage = await studioDb.persist(board, dashboard);
+            } catch (storeErr) {
+                log('Studio', `⚠️ Stockage metrics: ${storeErr.message}`);
+                storage = { stored: false, error: storeErr.message };
+            }
         }
-        const trelloRaw = await trelloResponse.json();
-        const { byId } = buildTrelloCardIndex(trelloRaw);
-
-        const columns = board.columns.map(col => ({
-            id: col.id,
-            name: col.name,
-            tasks: col.tasks.map(task => {
-                const novaId = extractNovaIdFromTitle(task.title);
-                const card = novaId ? byId.get(String(novaId)) : null;
-                return {
-                    id: task.id,
-                    title: task.title,
-                    novaId: novaId || null,
-                    novaStatus: deriveNovaStatus(card),
-                    matched: !!card,
-                    percentComplete: task.percentComplete
-                };
-            })
-        }));
 
         const duration = Date.now() - startTime;
-        const taskCount = columns.reduce((n, c) => n + c.tasks.length, 0);
-        log('Studio', `✅ Board prêt (${columns.length} colonnes, ${taskCount} tickets, ${duration}ms)`);
+        log('Studio', `✅ Dashboard (${dashboard.people.length} pers., ${dashboard.focusTaskCount} tickets focus, ${duration}ms)`);
 
         res.json({
             success: true,
             planId: board.planId,
-            columns,
+            dashboard,
+            storage,
+            timestamp: new Date().toISOString()
+        });
+    } catch (error) {
+        log('Studio', `❌ Dashboard: ${error.message}`);
+        const status = error.status && error.status >= 400 && error.status < 600
+            ? error.status
+            : (error.code === 'MS_CONFIG_MISSING' ? 503 : 500);
+        res.status(status).json({
+            success: false,
+            error: error.message,
+            code: error.code || 'STUDIO_ERROR',
+            timestamp: new Date().toISOString()
+        });
+    }
+});
+
+/**
+ * Board Studio : tâches groupées par statut Nova (Live / Programmé / …)
+ * pour l'onglet board (ex-vue table).
+ */
+app.get('/api/studio/planner', async (req, res) => {
+    try {
+        if (!microsoftPlanner.isConfigured()) return studioConfigError(res);
+
+        log('Studio', '→ Chargement Planner + Trello…');
+        const startTime = Date.now();
+        const { planId, columns, buckets } = await loadStudioBoardWithNova();
+
+        const NOVA_ORDER = ['Live', 'Programmé', 'Programmable', 'inconnu'];
+        const byNova = new Map(NOVA_ORDER.map(s => [s, []]));
+
+        for (const col of columns) {
+            for (const task of col.tasks || []) {
+                const status = task.matched ? (task.novaStatus || 'inconnu') : 'inconnu';
+                const key = byNova.has(status) ? status : 'inconnu';
+                byNova.get(key).push({
+                    ...task,
+                    plannerColumn: col.name,
+                    plannerColumnKey: col.key
+                });
+            }
+        }
+
+        const novaColumns = NOVA_ORDER.map(status => ({
+            id: status,
+            name: status === 'inconnu' ? 'Non trouvé / autre' : status,
+            tasks: byNova.get(status) || []
+        }));
+
+        const duration = Date.now() - startTime;
+        const taskCount = novaColumns.reduce((n, c) => n + c.tasks.length, 0);
+        log('Studio', `✅ Board Nova (${novaColumns.length} colonnes, ${taskCount} tickets, ${duration}ms)`);
+
+        res.json({
+            success: true,
+            planId,
+            view: 'nova',
+            columns: novaColumns,
+            plannerColumns: columns.map(c => ({ id: c.id, name: c.name, key: c.key, count: c.tasks.length })),
+            buckets,
             timestamp: new Date().toISOString()
         });
     } catch (error) {
@@ -423,6 +502,43 @@ app.get('/api/studio/planner', async (req, res) => {
             success: false,
             error: error.message,
             code: error.code || 'STUDIO_ERROR',
+            timestamp: new Date().toISOString()
+        });
+    }
+});
+
+/** Déplace une tâche Planner vers OKMEL (Tasks.ReadWrite.All requis). */
+app.post('/api/studio/tasks/:taskId/okmel', async (req, res) => {
+    try {
+        if (!microsoftPlanner.isConfigured()) return studioConfigError(res);
+
+        const taskId = req.params.taskId;
+        const etag = req.body?.etag || req.headers['if-match'] || null;
+        log('Studio', `→ Move OKMEL ${taskId}`);
+
+        const result = await microsoftPlanner.moveTaskToOkmel(taskId, etag);
+        log('Studio', `✅ ${taskId} → OKMEL`);
+
+        res.json({
+            success: true,
+            ...result,
+            timestamp: new Date().toISOString()
+        });
+    } catch (error) {
+        log('Studio', `❌ Move OKMEL: ${error.message}`);
+        const status = error.status && error.status >= 400 && error.status < 600
+            ? error.status
+            : 500;
+        const hint = error.code === 'MS_GRAPH_FORBIDDEN'
+            ? 'Ajoute la permission Application Tasks.ReadWrite.All + consent admin Entra.'
+            : (error.code === 'MS_ETAG_MISMATCH'
+                ? 'La tâche a changé depuis le chargement — actualise puis réessaie.'
+                : null);
+        res.status(status).json({
+            success: false,
+            error: error.message,
+            code: error.code || 'STUDIO_MOVE_ERROR',
+            hint,
             timestamp: new Date().toISOString()
         });
     }

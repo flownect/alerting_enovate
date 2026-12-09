@@ -1,14 +1,18 @@
 /**
  * Microsoft Planner via Graph API (client credentials).
  * Env: MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET, MS_PLANNER_PLAN_ID
+ * Optionnel: MS_PLANNER_ASSIGNEES JSON {"userId":"Nom"}
  */
 
+const fs = require('fs');
+const path = require('path');
 const fetch = require('node-fetch');
 
 const GRAPH_BASE = 'https://graph.microsoft.com/v1.0';
 
 let cachedToken = null;
 let tokenExpiresAt = 0;
+let assigneeMapCache = null;
 
 function getConfig() {
     const tenantId = process.env.MS_TENANT_ID;
@@ -101,6 +105,39 @@ async function graphGet(path) {
     return data;
 }
 
+async function graphPatch(apiPath, body, etag) {
+    const token = await getAccessToken();
+    const headers = {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Prefer: 'return=representation'
+    };
+    if (etag) headers['If-Match'] = etag;
+
+    const response = await fetch(`${GRAPH_BASE}${apiPath}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify(body)
+    });
+
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+        const message =
+            data.error?.message ||
+            data.error_description ||
+            `Graph PATCH ${apiPath} → ${response.status}`;
+        const err = new Error(message);
+        err.code = response.status === 401 || response.status === 403
+            ? 'MS_GRAPH_FORBIDDEN'
+            : (response.status === 412 ? 'MS_ETAG_MISMATCH' : 'MS_GRAPH_ERROR');
+        err.status = response.status;
+        throw err;
+    }
+
+    return data;
+}
+
 /** Suit @odata.nextLink si pagination. */
 async function graphGetAll(path) {
     const items = [];
@@ -132,6 +169,132 @@ async function graphGetAll(path) {
     return items;
 }
 
+function loadAssigneeMap() {
+    if (assigneeMapCache) return assigneeMapCache;
+    const map = {};
+
+    try {
+        const filePath = path.join(__dirname, '..', 'config', 'studio-assignees.json');
+        if (fs.existsSync(filePath)) {
+            const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+            for (const [k, v] of Object.entries(raw)) {
+                if (k.startsWith('_')) continue;
+                if (v && String(v).trim()) map[k] = String(v).trim();
+            }
+        }
+    } catch (_) { /* ignore */ }
+
+    try {
+        const envJson = process.env.MS_PLANNER_ASSIGNEES;
+        if (envJson) {
+            const parsed = JSON.parse(envJson);
+            for (const [k, v] of Object.entries(parsed)) {
+                if (v && String(v).trim()) map[k] = String(v).trim();
+            }
+        }
+    } catch (_) { /* ignore */ }
+
+    assigneeMapCache = map;
+    return map;
+}
+
+function resolveAssigneeName(userId) {
+    if (!userId) return 'Non attribué';
+    const map = loadAssigneeMap();
+    if (map[userId]) return map[userId];
+    return userId.length > 12 ? `${userId.slice(0, 8)}…` : userId;
+}
+
+/** [PUSH] | [ID] (digits) | other */
+function classifyTaskKind(title) {
+    const t = String(title || '');
+    if (/\[PUSH\]/i.test(t)) return 'push';
+    if (/\[\d{4,}\]/.test(t) || /^\s*\d{4,}\b/.test(t.trim())) return 'id';
+    return 'other';
+}
+
+function extractNovaId(title) {
+    if (!title) return null;
+    const bracket = String(title).match(/\[(\d{4,})\]/);
+    if (bracket) return bracket[1];
+    const m = String(title).trim().match(/^\[?(\d{4,})\]?(?:\s*[-_–—:.]|\s+)/);
+    if (m) return m[1];
+    const only = String(title).trim().match(/^(\d{4,})$/);
+    return only ? only[1] : null;
+}
+
+/** Normalise un nom de bucket Planner → clé dashboard ou null. */
+function normalizeBucketKey(name) {
+    const n = String(name || '')
+        .toUpperCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim();
+    if (!n) return null;
+    if (n.includes('MODIFICATION')) return 'modifications';
+    if (n.includes('EN COURS')) return 'en_cours';
+    if (n.includes('ATTENTE') && n.includes('VALID')) return 'attente';
+    if (n === 'DEMANDES' || (n.includes('DEMANDE') && !n.includes('ATTENTE'))) return 'demandes';
+    if (n.includes('OKMEL')) return 'okmel';
+    return null;
+}
+
+/**
+ * J0 / J1 / J2 selon dueDate (calendrier Paris).
+ * null si pas de due ou hors J0–J2.
+ */
+function computeJBucket(dueDateTime, now = new Date()) {
+    if (!dueDateTime) return null;
+    const due = new Date(dueDateTime);
+    if (Number.isNaN(due.getTime())) return null;
+
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Europe/Paris',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+    });
+    const todayStr = fmt.format(now);
+    const dueStr = fmt.format(due);
+    const today = new Date(`${todayStr}T12:00:00Z`);
+    const dueDay = new Date(`${dueStr}T12:00:00Z`);
+    const diffDays = Math.round((dueDay - today) / 86400000);
+
+    if (diffDays === 0) return 'J0';
+    if (diffDays === 1) return 'J1';
+    if (diffDays === 2) return 'J2';
+    if (diffDays < 0) return `J${diffDays}`; // overdue e.g. J-1
+    return `J${diffDays}`;
+}
+
+function enrichTask(task, bucketName) {
+    const assigneeIds = Object.keys(task.assignments || {});
+    const kind = classifyTaskKind(task.title);
+    const jBucket = computeJBucket(task.dueDateTime);
+    const bucketKey = normalizeBucketKey(bucketName);
+
+    return {
+        id: task.id,
+        title: task.title || '',
+        bucketId: task.bucketId,
+        bucketName: bucketName || null,
+        bucketKey,
+        percentComplete: task.percentComplete,
+        createdDateTime: task.createdDateTime,
+        dueDateTime: task.dueDateTime || null,
+        startDateTime: task.startDateTime || null,
+        etag: task['@odata.etag'] || null,
+        assigneeIds,
+        assignees: assigneeIds.map(id => ({
+            id,
+            name: resolveAssigneeName(id)
+        })),
+        kind,
+        jBucket,
+        novaId: extractNovaId(task.title)
+    };
+}
+
 async function listBuckets(planId = getConfig().planId) {
     assertConfigured();
     return graphGetAll(`/planner/plans/${encodeURIComponent(planId)}/buckets`);
@@ -142,9 +305,13 @@ async function listTasks(planId = getConfig().planId) {
     return graphGetAll(`/planner/plans/${encodeURIComponent(planId)}/tasks`);
 }
 
+async function getTask(taskId) {
+    assertConfigured();
+    return graphGet(`/planner/tasks/${encodeURIComponent(taskId)}`);
+}
+
 /**
- * Board : buckets triés + tasks groupées.
- * @returns {{ planId: string, columns: Array<{ id: string, name: string, orderHint: string, tasks: Array }> }}
+ * Board : buckets triés + tasks enrichies (assignees, kind, J0–J2).
  */
 async function getBoard(planId) {
     const cfg = assertConfigured();
@@ -165,29 +332,23 @@ async function getBoard(planId) {
             id: bucket.id,
             name: bucket.name || 'Sans nom',
             orderHint: bucket.orderHint || '',
+            key: normalizeBucketKey(bucket.name),
             tasks: []
         });
     }
 
-    // Bucket inconnu (orphan)
     const orphan = {
         id: '_unassigned',
         name: '(Sans colonne)',
         orderHint: '~',
+        key: null,
         tasks: []
     };
 
     for (const task of tasks) {
-        const entry = {
-            id: task.id,
-            title: task.title || '',
-            bucketId: task.bucketId,
-            percentComplete: task.percentComplete,
-            createdDateTime: task.createdDateTime,
-            dueDateTime: task.dueDateTime,
-            etag: task['@odata.etag'] || null
-        };
         const col = byBucket.get(task.bucketId);
+        const bucketName = col ? col.name : orphan.name;
+        const entry = enrichTask(task, bucketName);
         if (col) col.tasks.push(entry);
         else orphan.tasks.push(entry);
     }
@@ -195,11 +356,65 @@ async function getBoard(planId) {
     const columns = [...byBucket.values()];
     if (orphan.tasks.length) columns.push(orphan);
 
-    return { planId: id, columns };
+    return {
+        planId: id,
+        columns,
+        buckets: sortedBuckets.map(b => ({
+            id: b.id,
+            name: b.name,
+            key: normalizeBucketKey(b.name),
+            orderHint: b.orderHint
+        }))
+    };
+}
+
+async function findBucketByKey(key, planId) {
+    const buckets = await listBuckets(planId);
+    const target = String(key || '').toLowerCase();
+    return buckets.find(b => normalizeBucketKey(b.name) === target) || null;
+}
+
+/**
+ * Déplace une tâche vers le bucket OKMEL (nécessite Tasks.ReadWrite.All).
+ */
+async function moveTaskToOkmel(taskId, etag) {
+    assertConfigured();
+    const okmel = await findBucketByKey('okmel');
+    if (!okmel) {
+        const err = new Error('Bucket OKMEL introuvable dans le plan Planner');
+        err.code = 'OKMEL_BUCKET_MISSING';
+        throw err;
+    }
+
+    let matchEtag = etag;
+    if (!matchEtag) {
+        const current = await getTask(taskId);
+        matchEtag = current['@odata.etag'];
+    }
+
+    const updated = await graphPatch(
+        `/planner/tasks/${encodeURIComponent(taskId)}`,
+        { bucketId: okmel.id },
+        matchEtag
+    );
+
+    return {
+        taskId,
+        bucketId: okmel.id,
+        bucketName: okmel.name,
+        etag: updated['@odata.etag'] || null,
+        title: updated.title || null
+    };
 }
 
 function isConfigured() {
     return getConfig().missing.length === 0;
+}
+
+function clearCaches() {
+    cachedToken = null;
+    tokenExpiresAt = 0;
+    assigneeMapCache = null;
 }
 
 module.exports = {
@@ -208,5 +423,15 @@ module.exports = {
     getAccessToken,
     listBuckets,
     listTasks,
-    getBoard
+    getTask,
+    getBoard,
+    findBucketByKey,
+    moveTaskToOkmel,
+    classifyTaskKind,
+    computeJBucket,
+    normalizeBucketKey,
+    extractNovaId,
+    resolveAssigneeName,
+    loadAssigneeMap,
+    clearCaches
 };
