@@ -52,6 +52,18 @@
         .nova-prog { border-top: 3px solid #2563eb; }
         .nova-able { border-top: 3px solid #059669; }
         .nova-unk { border-top: 3px solid #9ca3af; }
+        .studio-tab-active {
+            color: #2563eb;
+            border-bottom: 2px solid #2563eb;
+        }
+        .studio-tab-inactive {
+            color: #6b7280;
+            border-bottom: 2px solid transparent;
+        }
+        .studio-panel-scroll {
+            max-height: calc(100vh - 22rem);
+            overflow-y: auto;
+        }
     </style>
 </head>
 <body class="bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 min-h-screen">
@@ -103,54 +115,61 @@
     <div id="studio-wrapper" class="hidden max-w-[1800px] mx-auto px-4 py-6 space-y-6">
 
         <div id="unmapped-banner" class="hidden bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-3 text-sm text-amber-900 dark:text-amber-200">
-            Des assignés Planner n’ont pas encore de nom. Clique sur <strong>Nommer</strong> sur une carte personne (Graph User.Read.All absent).
+            Les assignés s’affichent avec leur <strong>ID Planner</strong>. Renomme-les : le nom est stocké en BDD.
         </div>
 
-        <!-- Vue personnes (style Vue Pôles) -->
-        <section>
+        <!-- Vue personnes — toujours visible (comme Vue Pôles) -->
+        <section id="section-people">
             <h2 class="text-lg font-semibold mb-4 text-gray-700 dark:text-gray-300">Vue personnes</h2>
-            <div id="people-cards" class="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"></div>
+            <div id="people-cards" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3"></div>
         </section>
 
-        <!-- Onglets -->
-        <div class="flex gap-2 border-b border-gray-200 dark:border-gray-700 flex-wrap">
-            <button onclick="switchMainTab('all')" id="main-tab-all"
-                class="px-6 py-3 font-semibold text-blue-600 border-b-2 border-blue-600 transition">
-                Toutes <span id="main-count-all" class="ml-1 bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 px-2 py-0.5 rounded-full text-sm">0</span>
-            </button>
-            <button onclick="switchMainTab('idpush')" id="main-tab-idpush"
-                class="px-6 py-3 font-semibold text-gray-500 dark:text-gray-400 border-b-2 border-transparent hover:text-gray-700 dark:hover:text-gray-300 transition">
-                [ID] &amp; [PUSH] <span id="main-count-idpush" class="ml-1 bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400 px-2 py-0.5 rounded-full text-sm">0</span>
-            </button>
-            <button onclick="switchMainTab('board')" id="main-tab-board"
-                class="px-6 py-3 font-semibold text-gray-500 dark:text-gray-400 border-b-2 border-transparent hover:text-gray-700 dark:hover:text-gray-300 transition">
-                Board Nova
-            </button>
+        <!-- Onglets sticky — même pattern que le dashboard ops -->
+        <div id="studio-tabs" class="sticky top-[3.75rem] z-40 -mx-4 px-4 bg-gray-100 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
+            <div class="flex gap-2">
+                <button onclick="switchMainTab('all')" id="main-tab-all"
+                    class="px-6 py-3 font-semibold studio-tab-active transition">
+                    Toutes <span id="main-count-all" class="ml-1 bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 px-2 py-0.5 rounded-full text-sm">0</span>
+                </button>
+                <button onclick="switchMainTab('idpush')" id="main-tab-idpush"
+                    class="px-6 py-3 font-semibold studio-tab-inactive hover:text-gray-700 dark:hover:text-gray-300 transition">
+                    [ID] &amp; [PUSH] <span id="main-count-idpush" class="ml-1 bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400 px-2 py-0.5 rounded-full text-sm">0</span>
+                </button>
+                <button onclick="switchMainTab('board')" id="main-tab-board"
+                    class="px-6 py-3 font-semibold studio-tab-inactive hover:text-gray-700 dark:hover:text-gray-300 transition">
+                    Board Nova
+                </button>
+            </div>
         </div>
 
-        <!-- Liste tickets -->
-        <section id="section-tickets">
-            <div class="flex items-center justify-between mb-3 gap-2 flex-wrap">
-                <h3 class="text-lg font-semibold text-gray-800 dark:text-white">Tickets</h3>
-                <div class="flex gap-2">
-                    <button onclick="setTicketFilter('all')" id="tf-all" class="px-3 py-1 rounded-lg bg-blue-600 text-white text-xs font-medium">Toutes colonnes</button>
-                    <button onclick="setTicketFilter('demandes')" id="tf-demandes" class="px-3 py-1 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-medium">Demandes</button>
-                    <button onclick="setTicketFilter('attente')" id="tf-attente" class="px-3 py-1 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-medium">Attente</button>
-                    <button onclick="setTicketFilter('en_cours')" id="tf-en_cours" class="px-3 py-1 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-medium">En cours</button>
-                    <button onclick="setTicketFilter('modifications')" id="tf-modifications" class="px-3 py-1 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-medium">Modifs</button>
+        <!-- Panneaux : hauteur stable + scroll interne -->
+        <div id="studio-panels" class="min-h-[28rem]">
+            <section id="section-tickets">
+                <div class="flex items-center justify-between mb-3 gap-2 flex-wrap">
+                    <h3 class="text-lg font-semibold text-gray-800 dark:text-white">Tickets</h3>
+                    <div class="flex gap-2 flex-wrap">
+                        <button onclick="setTicketFilter('all')" id="tf-all" class="px-3 py-1 rounded-lg bg-blue-600 text-white text-xs font-medium">Toutes colonnes</button>
+                        <button onclick="setTicketFilter('demandes')" id="tf-demandes" class="px-3 py-1 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-medium">Demandes</button>
+                        <button onclick="setTicketFilter('attente')" id="tf-attente" class="px-3 py-1 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-medium">Attente</button>
+                        <button onclick="setTicketFilter('en_cours')" id="tf-en_cours" class="px-3 py-1 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-medium">En cours</button>
+                        <button onclick="setTicketFilter('modifications')" id="tf-modifications" class="px-3 py-1 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-medium">Modifs</button>
+                    </div>
                 </div>
-            </div>
-            <div id="tickets-container" class="grid md:grid-cols-2 gap-3"></div>
-            <div id="no-tickets" class="hidden bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4 text-center">
-                <span class="text-2xl">✅</span>
-                <p class="mt-1 text-green-700 dark:text-green-400 text-sm">Aucun ticket dans ce filtre</p>
-            </div>
-        </section>
+                <div class="studio-panel-scroll pr-1">
+                    <div id="tickets-container" class="grid md:grid-cols-2 gap-3"></div>
+                    <div id="no-tickets" class="hidden bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4 text-center">
+                        <span class="text-2xl">✅</span>
+                        <p class="mt-1 text-green-700 dark:text-green-400 text-sm">Aucun ticket dans ce filtre</p>
+                    </div>
+                </div>
+            </section>
 
-        <!-- Board Nova -->
-        <section id="section-board" class="hidden">
-            <div id="nova-board" class="grid lg:grid-cols-4 md:grid-cols-2 gap-4"></div>
-        </section>
+            <section id="section-board" class="hidden">
+                <div class="studio-panel-scroll pr-1">
+                    <div id="nova-board" class="grid lg:grid-cols-4 md:grid-cols-2 gap-4"></div>
+                </div>
+            </section>
+        </div>
     </div>
 
     <script>
@@ -189,20 +208,12 @@
         }
 
         function applyPermissionUi() {
-            const tabAll = document.getElementById('main-tab-all');
-            const tabId = document.getElementById('main-tab-idpush');
-            const tabBoard = document.getElementById('main-tab-board');
             const showDash = canStudioDashboard();
-            tabAll.classList.toggle('hidden', !showDash);
-            tabId.classList.toggle('hidden', !showDash);
-            tabBoard.classList.toggle('hidden', !canStudioBoard());
+            document.getElementById('main-tab-all').classList.toggle('hidden', !showDash);
+            document.getElementById('main-tab-idpush').classList.toggle('hidden', !showDash);
+            document.getElementById('main-tab-board').classList.toggle('hidden', !canStudioBoard());
+            document.getElementById('section-people')?.classList.toggle('hidden', !showDash);
 
-            const peopleSection = document.querySelector('#people-cards')?.closest('section');
-            if (peopleSection) {
-                peopleSection.classList.toggle('hidden', !showDash);
-            }
-
-            // Lien retour Trading seulement si droit trading
             const back = document.querySelector('a[href="/dashboard.html"]');
             if (back) back.classList.toggle('hidden', !perms().trading);
         }
@@ -250,25 +261,27 @@
             if ((tab === 'all' || tab === 'idpush') && !canStudioDashboard()) return;
             if (tab === 'board' && !canStudioBoard()) return;
 
+            const prev = mainTab;
             mainTab = tab;
-            selectedPersonId = null;
 
-            ['all', 'idpush', 'board'].forEach(t => {
+            const tabs = ['all', 'idpush', 'board'];
+            for (const t of tabs) {
                 const btn = document.getElementById(`main-tab-${t}`);
-                const active = t === tab;
-                btn.classList.toggle('text-blue-600', active);
-                btn.classList.toggle('border-blue-600', active);
-                btn.classList.toggle('text-gray-500', !active);
-                btn.classList.toggle('dark:text-gray-400', !active);
-                btn.classList.toggle('border-transparent', !active);
-            });
+                if (!btn) continue;
+                btn.classList.remove('studio-tab-active', 'studio-tab-inactive');
+                btn.classList.add(t === tab ? 'studio-tab-active' : 'studio-tab-inactive');
+            }
 
             document.getElementById('section-tickets').classList.toggle('hidden', tab === 'board');
             document.getElementById('section-board').classList.toggle('hidden', tab !== 'board');
 
-            renderPeopleCards();
+            // Compteurs personnes selon onglet (sans retirer de cartes → pas de saut)
+            if (tab !== 'board' && (prev === 'board' || prev !== tab)) {
+                renderPeopleCards();
+            }
+
             if (tab === 'board') {
-                if (!boardData) loadBoard();
+                if (!boardData) loadBoard({ silent: true });
                 else renderBoard();
             } else {
                 renderTickets();
@@ -300,23 +313,31 @@
                 const enCours = colCount(p.columns.en_cours, kinds);
                 const modifs = colCount(p.columns.modifications, kinds);
                 const total = demandes + attente + enCours + modifs;
-                if (mainTab === 'idpush' && total === 0) return '';
-
-                const nameBtn = p.mapped
-                    ? escapeHtml(p.name)
-                    : `<button type="button" onclick="event.stopPropagation(); nameAssignee('${escapeHtml(p.id)}')" class="underline decoration-dashed text-amber-700 dark:text-amber-300" title="${escapeHtml(p.id)}">Nommer</button>`;
-
+                const displayName = p.mapped ? escapeHtml(p.name) : 'Sans nom';
+                const shortId = p.id && p.id !== '_unassigned'
+                    ? (p.id.length > 12 ? p.id.slice(0, 8) + '…' : p.id)
+                    : '—';
                 const selected = selectedPersonId === p.id ? 'ring-2 ring-blue-500' : '';
+                const dimmed = mainTab === 'idpush' && total === 0 ? 'opacity-40' : '';
 
                 return `
                 <div onclick="selectPerson('${escapeHtml(p.id)}')"
-                     class="bg-white dark:bg-gray-800 rounded-xl shadow p-4 border-t-4 ${style.border} cursor-pointer hover:shadow-md transition ${selected}">
-                    <div class="flex items-center justify-between mb-4 gap-2">
-                        <div class="flex items-center gap-2 min-w-0">
-                            <span class="${style.badge} text-white text-xs font-bold px-2 py-1 rounded flex-shrink-0">${total}</span>
-                            <span class="font-semibold text-gray-900 dark:text-white truncate">${nameBtn}</span>
+                     class="bg-white dark:bg-gray-800 rounded-xl shadow p-3 border-t-4 ${style.border} cursor-pointer hover:shadow-md transition ${selected} ${dimmed}">
+                    <div class="flex items-start justify-between mb-3 gap-2">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center gap-2">
+                                <span class="${style.badge} text-white text-xs font-bold px-2 py-1 rounded flex-shrink-0">${total}</span>
+                                <span class="font-semibold text-gray-900 dark:text-white truncate ${p.mapped ? '' : 'text-amber-700 dark:text-amber-300'}">${displayName}</span>
+                            </div>
+                            <div class="mt-1 flex items-center gap-2 flex-wrap">
+                                <code class="text-[10px] font-mono text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-700 px-1.5 py-0.5 rounded" title="${escapeHtml(p.id)}">${escapeHtml(shortId)}</code>
+                                <button type="button"
+                                    onclick="event.stopPropagation(); nameAssignee('${escapeHtml(p.id)}', '${escapeHtml(p.mapped ? p.name : '')}')"
+                                    class="text-[10px] font-medium text-blue-600 hover:text-blue-800 dark:text-blue-400">
+                                    Renommer
+                                </button>
+                            </div>
                         </div>
-                        ${!p.mapped ? '<span class="text-[10px] text-amber-600">sans nom</span>' : ''}
                     </div>
                     <div class="grid grid-cols-2 gap-3">
                         <div class="text-center p-2.5 bg-gray-50 dark:bg-gray-700 rounded-lg">
@@ -352,9 +373,16 @@
             if (mainTab !== 'board') renderTickets();
         }
 
-        async function nameAssignee(userId) {
-            const name = prompt('Nom de la personne assignée dans Planner :');
-            if (!name || !name.trim()) return;
+        async function nameAssignee(userId, currentName) {
+            const name = prompt(
+                `Nom pour l’assigné Planner\nID: ${userId}`,
+                currentName || ''
+            );
+            if (name == null) return;
+            if (!name.trim()) {
+                alert('Indique un nom');
+                return;
+            }
             try {
                 const res = await fetch('/api/studio/assignees', {
                     method: 'POST',
@@ -366,7 +394,9 @@
                     alert(data.error || 'Échec enregistrement');
                     return;
                 }
+                boardData = null;
                 await loadDashboard();
+                if (mainTab === 'board') await loadBoard();
             } catch (e) {
                 alert(e.message || 'Erreur réseau');
             }
@@ -418,10 +448,14 @@
             empty.classList.add('hidden');
 
             container.innerHTML = tasks.map(t => {
-                const assignees = (t.assignees || []).map(a => a.mapped === false
-                    ? `<button class="underline decoration-dashed text-amber-700" onclick="nameAssignee('${escapeHtml(a.id)}')">Nommer</button>`
-                    : escapeHtml(a.name)
-                ).join(', ') || '—';
+                    const assignees = (t.assignees || []).map(a => {
+                    const label = a.mapped === false ? 'Sans nom' : escapeHtml(a.name);
+                    const sid = a.id && a.id !== '_unassigned'
+                        ? (a.id.length > 12 ? a.id.slice(0, 8) + '…' : a.id)
+                        : '';
+                    return `<button type="button" class="underline decoration-dotted hover:text-blue-600" title="${escapeHtml(a.id)}"
+                        onclick="nameAssignee('${escapeHtml(a.id)}', '${a.mapped ? escapeHtml(a.name) : ''}')">${label}${sid ? ' <span class="font-mono text-[10px] text-gray-400">(' + escapeHtml(sid) + ')</span>' : ''}</button>`;
+                }).join(', ') || '—';
                 const j = t.jBucket
                     ? `<span class="bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 text-[10px] font-bold px-1.5 py-0.5 rounded">${escapeHtml(t.jBucket)}</span>`
                     : '';
@@ -554,8 +588,9 @@
             document.getElementById('unmapped-banner').classList.toggle('hidden', unmapped.length === 0);
         }
 
-        async function loadDashboard() {
-            document.getElementById('loading-state').classList.remove('hidden');
+        async function loadDashboard(opts = {}) {
+            const silent = opts.silent || Boolean(dashData);
+            if (!silent) document.getElementById('loading-state').classList.remove('hidden');
             document.getElementById('error').classList.add('hidden');
             document.getElementById('refresh-btn').disabled = true;
             try {
@@ -582,8 +617,9 @@
             }
         }
 
-        async function loadBoard() {
-            document.getElementById('loading-state').classList.remove('hidden');
+        async function loadBoard(opts = {}) {
+            const silent = opts.silent || Boolean(boardData) || Boolean(dashData);
+            if (!silent) document.getElementById('loading-state').classList.remove('hidden');
             document.getElementById('refresh-btn').disabled = true;
             try {
                 const res = await fetch('/api/studio/planner');
@@ -595,7 +631,7 @@
                     return;
                 }
                 boardData = data;
-                renderBoard();
+                if (mainTab === 'board') renderBoard();
             } catch (e) {
                 document.getElementById('error-message').textContent = e.message || 'Erreur réseau';
                 document.getElementById('error').classList.remove('hidden');

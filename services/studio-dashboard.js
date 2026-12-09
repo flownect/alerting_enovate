@@ -54,6 +54,12 @@ CREATE TABLE IF NOT EXISTS studio_metrics_history (
     j2 INT NOT NULL DEFAULT 0,
     payload JSONB DEFAULT '{}'
 );
+CREATE TABLE IF NOT EXISTS studio_assignees (
+    user_id VARCHAR(128) PRIMARY KEY,
+    display_name VARCHAR(255) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 CREATE INDEX IF NOT EXISTS idx_studio_tasks_bucket ON studio_task_snapshots(bucket_key);
 CREATE INDEX IF NOT EXISTS idx_studio_tasks_kind ON studio_task_snapshots(kind);
 CREATE INDEX IF NOT EXISTS idx_studio_tasks_snapshot ON studio_task_snapshots(snapshot_at DESC);
@@ -218,6 +224,62 @@ class StudioDashboard {
         if (this.client) {
             try { await this.client.end(); } catch (_) { /* ignore */ }
             this.client = null;
+        }
+    }
+
+    /** Charge la map userId → nom depuis la BDD. */
+    async loadAssignees() {
+        if (!this.databaseUrl) return {};
+        return this.withOwnClient(async (client) => {
+            const { rows } = await client.query(
+                'SELECT user_id, display_name FROM studio_assignees ORDER BY display_name'
+            );
+            const map = {};
+            for (const row of rows) {
+                if (row.user_id && row.display_name) map[row.user_id] = row.display_name;
+            }
+            return map;
+        });
+    }
+
+    /** Upsert un nom d’assigné (persistant). */
+    async saveAssignee(userId, displayName) {
+        if (!this.databaseUrl) {
+            const err = new Error('DATABASE_URL manquante — impossible de persister le nom');
+            err.code = 'NO_DB';
+            throw err;
+        }
+        const id = String(userId || '').trim();
+        const name = String(displayName || '').trim();
+        if (!id || id.startsWith('_') || !name) {
+            const err = new Error('userId et nom requis');
+            err.code = 'VALIDATION';
+            throw err;
+        }
+
+        return this.withOwnClient(async (client) => {
+            await client.query(
+                `INSERT INTO studio_assignees (user_id, display_name, updated_at)
+                 VALUES ($1, $2, NOW())
+                 ON CONFLICT (user_id) DO UPDATE SET
+                    display_name = EXCLUDED.display_name,
+                    updated_at = NOW()`,
+                [id, name]
+            );
+            return { id, name };
+        });
+    }
+
+    async withOwnClient(fn) {
+        let own = false;
+        if (!this.client) {
+            await this.connect();
+            own = true;
+        }
+        try {
+            return await fn(this.client);
+        } finally {
+            if (own) await this.disconnect();
         }
     }
 

@@ -202,6 +202,21 @@ function loadAssigneeMap() {
     return map;
 }
 
+/** Fusionne une map (ex. BDD) dans le cache mémoire — prioritaire. */
+function mergeAssigneeMap(dbMap = {}) {
+    const base = { ...loadAssigneeMap() };
+    for (const [k, v] of Object.entries(dbMap || {})) {
+        if (v && String(v).trim()) base[k] = String(v).trim();
+    }
+    assigneeMapCache = base;
+    return base;
+}
+
+function shortAssigneeId(userId) {
+    if (!userId) return '';
+    return userId.length > 12 ? `${userId.slice(0, 8)}…` : userId;
+}
+
 function isMappedAssignee(userId) {
     if (!userId || userId === '_unassigned') return true;
     return Boolean(loadAssigneeMap()[userId]);
@@ -487,6 +502,8 @@ module.exports = {
     resolveAssigneeName,
     isMappedAssignee,
     loadAssigneeMap,
+    mergeAssigneeMap,
+    shortAssigneeId,
     saveAssigneeName,
     clearCaches
 };

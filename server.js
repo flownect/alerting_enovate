@@ -550,7 +550,20 @@ function studioConfigError(res) {
     });
 }
 
+async function hydrateStudioAssigneeNames() {
+    if (!process.env.DATABASE_URL) return microsoftPlanner.loadAssigneeMap();
+    try {
+        const studioDb = new StudioDashboard(process.env.DATABASE_URL);
+        const dbMap = await studioDb.loadAssignees();
+        return microsoftPlanner.mergeAssigneeMap(dbMap);
+    } catch (e) {
+        log('Studio', `⚠️ Chargement noms assignés BDD: ${e.message}`);
+        return microsoftPlanner.loadAssigneeMap();
+    }
+}
+
 async function loadStudioBoardWithNova() {
+    await hydrateStudioAssigneeNames();
     const trelloUrl = `${NOVA_URL_PROD}/api/trello?api_key=${NOVA_API_KEY}&cache=1`;
     const [board, trelloResponse] = await Promise.all([
         microsoftPlanner.getBoard(),
@@ -629,15 +642,50 @@ app.get('/api/studio/dashboard', requirePerm('studio_dashboard'), async (req, re
     }
 });
 
-/** Enregistre le nom d'affichage d'un assigné Planner (sans User.Read.All). */
+/** Enregistre le nom d'affichage d'un assigné Planner (BDD + fichier local). */
 app.post('/api/studio/assignees', requireStudioAccess, async (req, res) => {
     try {
         const userId = req.body?.userId || req.body?.id;
         const name = req.body?.name || req.body?.displayName;
-        const saved = microsoftPlanner.saveAssigneeName(userId, name);
-        res.json({ success: true, assignee: saved, timestamp: new Date().toISOString() });
+
+        const userIdClean = String(userId || '').trim();
+        const nameClean = String(name || '').trim();
+        if (!userIdClean || userIdClean.startsWith('_') || !nameClean) {
+            return res.status(400).json({
+                success: false,
+                error: 'userId et nom requis',
+                code: 'VALIDATION'
+            });
+        }
+
+        let saved = { id: userIdClean, name: nameClean };
+        let storedInDb = false;
+
+        if (process.env.DATABASE_URL) {
+            const studioDb = new StudioDashboard(process.env.DATABASE_URL);
+            saved = await studioDb.saveAssignee(userIdClean, nameClean);
+            storedInDb = true;
+        }
+
+        // Fichier local en complément (peut échouer en lecture seule sur Railway)
+        try {
+            microsoftPlanner.saveAssigneeName(saved.id, saved.name);
+        } catch (fileErr) {
+            log('Studio', `⚠️ Save assignee fichier: ${fileErr.message}`);
+            if (!storedInDb) throw fileErr;
+        }
+
+        microsoftPlanner.mergeAssigneeMap({ [saved.id]: saved.name });
+
+        res.json({
+            success: true,
+            assignee: saved,
+            storedInDb,
+            timestamp: new Date().toISOString()
+        });
     } catch (error) {
-        res.status(400).json({
+        const status = error.code === 'NO_DB' || error.code === 'VALIDATION' ? 400 : 500;
+        res.status(status).json({
             success: false,
             error: error.message,
             code: error.code || 'ASSIGNEE_SAVE_ERROR',
