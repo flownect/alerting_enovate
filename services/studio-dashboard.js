@@ -96,7 +96,7 @@ function bump(block, kind, jBucket) {
  */
 function buildDashboard(board) {
     const global = emptyPersonMetrics();
-    const peopleMap = new Map(); // personKey → { id, name, columns }
+    const peopleMap = new Map(); // personKey → { id, name, columns, tasks }
 
     const focusTasks = [];
 
@@ -111,28 +111,51 @@ function buildDashboard(board) {
 
             const assignees = (task.assignees && task.assignees.length)
                 ? task.assignees
-                : [{ id: '_unassigned', name: 'Non attribué' }];
+                : [{ id: '_unassigned', name: 'Non attribué', mapped: true }];
 
             for (const a of assignees) {
                 const key = a.id || '_unassigned';
                 if (!peopleMap.has(key)) {
                     peopleMap.set(key, {
                         id: key,
-                        name: a.name || key,
-                        columns: emptyPersonMetrics()
+                        name: a.name || 'À nommer',
+                        mapped: a.mapped !== false && a.name !== 'À nommer',
+                        columns: emptyPersonMetrics(),
+                        tasks: []
                     });
                 }
                 const person = peopleMap.get(key);
+                if (a.name && a.name !== 'À nommer') {
+                    person.name = a.name;
+                    person.mapped = true;
+                }
                 bump(person.columns[bucketKey], task.kind, task.jBucket);
+                person.tasks.push(task);
             }
         }
     }
 
-    const people = [...peopleMap.values()].sort((a, b) =>
-        String(a.name).localeCompare(String(b.name), 'fr')
-    );
+    const people = [...peopleMap.values()]
+        .map(p => {
+            const workload =
+                (p.columns.demandes?.total?.total || 0) +
+                (p.columns.attente?.total?.total || 0) +
+                (p.columns.en_cours?.total?.total || 0) +
+                (p.columns.modifications?.total?.total || 0);
+            const idWorkload =
+                (p.columns.demandes?.total?.id || 0) +
+                (p.columns.attente?.total?.id || 0) +
+                (p.columns.en_cours?.total?.id || 0) +
+                (p.columns.modifications?.total?.id || 0);
+            const pushWorkload =
+                (p.columns.demandes?.total?.push || 0) +
+                (p.columns.attente?.total?.push || 0) +
+                (p.columns.en_cours?.total?.push || 0) +
+                (p.columns.modifications?.total?.push || 0);
+            return { ...p, workload, idWorkload, pushWorkload };
+        })
+        .sort((a, b) => b.workload - a.workload || String(a.name).localeCompare(String(b.name), 'fr'));
 
-    // Totaux globaux colonnes (toutes kinds)
     const columnTotals = {};
     for (const c of FOCUS_COLUMNS) {
         columnTotals[c] = {
@@ -147,7 +170,11 @@ function buildDashboard(board) {
         global: columnTotals,
         people,
         focusTaskCount: focusTasks.length,
-        tasks: focusTasks
+        tasks: focusTasks,
+        unmappedAssignees: people.filter(p => !p.mapped && p.id !== '_unassigned').map(p => ({
+            id: p.id,
+            taskCount: p.workload
+        }))
     };
 }
 

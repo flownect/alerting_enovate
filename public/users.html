@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Comptes & droits - E-Novate</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 min-h-screen">
+    <header class="bg-white dark:bg-gray-800 shadow-md">
+        <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+            <div class="flex items-center gap-3">
+                <a href="/dashboard.html" class="text-gray-500 hover:text-gray-800">←</a>
+                <div>
+                    <h1 class="text-xl font-bold">👥 Comptes & droits</h1>
+                    <p class="text-sm text-gray-500">Créer des accès Dashboard / Studio</p>
+                </div>
+            </div>
+            <div class="text-sm text-gray-500" id="me-label"></div>
+        </div>
+    </header>
+
+    <main class="max-w-5xl mx-auto px-4 py-6 space-y-6">
+        <div id="error" class="hidden bg-red-50 border border-red-200 text-red-800 rounded-lg p-3 text-sm"></div>
+
+        <section class="bg-white dark:bg-gray-800 rounded-xl shadow p-4">
+            <h2 class="font-semibold mb-3" id="form-title">Nouveau compte</h2>
+            <form id="user-form" class="space-y-4" onsubmit="saveUser(event)">
+                <input type="hidden" id="edit-id" value="">
+                <div class="grid md:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-gray-500 mb-1">Identifiant</label>
+                        <input id="username" required class="w-full px-3 py-2 border rounded-lg dark:bg-gray-700 dark:border-gray-600" placeholder="prenom">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-gray-500 mb-1">Nom affiché</label>
+                        <input id="displayName" class="w-full px-3 py-2 border rounded-lg dark:bg-gray-700 dark:border-gray-600" placeholder="Prénom Nom">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-gray-500 mb-1">Mot de passe <span id="pwd-hint" class="text-gray-400">(requis)</span></label>
+                        <input id="password" type="password" class="w-full px-3 py-2 border rounded-lg dark:bg-gray-700 dark:border-gray-600" placeholder="••••••••">
+                    </div>
+                </div>
+
+                <div>
+                    <p class="text-xs font-medium text-gray-500 mb-2">Droits</p>
+                    <div id="perms" class="grid sm:grid-cols-2 gap-2"></div>
+                    <p class="text-xs text-gray-400 mt-2">Chaque case est indépendante. Le compte système env et <code>admin</code> ont déjà tous les droits.</p>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <input type="checkbox" id="isActive" checked class="rounded">
+                    <label for="isActive" class="text-sm">Compte actif</label>
+                </div>
+
+                <div class="flex gap-2">
+                    <button type="submit" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium">Enregistrer</button>
+                    <button type="button" onclick="resetForm()" class="px-4 py-2 bg-gray-200 dark:bg-gray-700 rounded-lg text-sm">Annuler</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="bg-white dark:bg-gray-800 rounded-xl shadow overflow-hidden">
+            <div class="px-4 py-3 border-b border-gray-200 dark:border-gray-700 font-semibold">Comptes</div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full text-sm">
+                    <thead class="bg-gray-50 dark:bg-gray-700/50 text-left">
+                        <tr>
+                            <th class="px-4 py-2">Identifiant</th>
+                            <th class="px-4 py-2">Nom</th>
+                            <th class="px-4 py-2">Droits</th>
+                            <th class="px-4 py-2">Statut</th>
+                            <th class="px-4 py-2"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="users-rows" class="divide-y divide-gray-200 dark:divide-gray-700"></tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        let permissionKeys = [];
+        let permissionLabels = {};
+        let users = [];
+
+        function showError(msg) {
+            const el = document.getElementById('error');
+            if (!msg) { el.classList.add('hidden'); return; }
+            el.textContent = msg;
+            el.classList.remove('hidden');
+        }
+
+        function escapeHtml(s) {
+            return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        }
+
+        function renderPermChecks(selected = {}) {
+            const wrap = document.getElementById('perms');
+            wrap.innerHTML = permissionKeys.map(k => `
+                <label class="flex items-center gap-2 p-2 rounded-lg border border-gray-200 dark:border-gray-600 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-700/40">
+                    <input type="checkbox" class="perm-check rounded" data-key="${k}" ${selected[k] ? 'checked' : ''}>
+                    <span class="text-sm">${escapeHtml(permissionLabels[k] || k)}</span>
+                </label>
+            `).join('');
+        }
+
+        function readPerms() {
+            const out = {};
+            document.querySelectorAll('.perm-check').forEach(cb => {
+                out[cb.dataset.key] = cb.checked;
+            });
+            return out;
+        }
+
+        function resetForm() {
+            document.getElementById('edit-id').value = '';
+            document.getElementById('username').value = '';
+            document.getElementById('username').disabled = false;
+            document.getElementById('displayName').value = '';
+            document.getElementById('password').value = '';
+            document.getElementById('password').required = true;
+            document.getElementById('pwd-hint').textContent = '(requis)';
+            document.getElementById('isActive').checked = true;
+            document.getElementById('form-title').textContent = 'Nouveau compte';
+            renderPermChecks({});
+        }
+
+        function editUser(id) {
+            const u = users.find(x => String(x.id) === String(id));
+            if (!u) return;
+            document.getElementById('edit-id').value = u.id;
+            document.getElementById('username').value = u.username;
+            document.getElementById('username').disabled = true;
+            document.getElementById('displayName').value = u.displayName || '';
+            document.getElementById('password').value = '';
+            document.getElementById('password').required = false;
+            document.getElementById('pwd-hint').textContent = '(laisser vide = inchangé)';
+            document.getElementById('isActive').checked = u.isActive !== false;
+            document.getElementById('form-title').textContent = `Modifier — ${u.username}`;
+            renderPermChecks(u.permissions || {});
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        async function deleteUser(id, username) {
+            if (!confirm(`Supprimer le compte « ${username} » ?`)) return;
+            const res = await fetch(`/api/users/${id}`, { method: 'DELETE' });
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+                showError(data.error || 'Suppression impossible');
+                return;
+            }
+            await loadUsers();
+            resetForm();
+        }
+
+        async function saveUser(e) {
+            e.preventDefault();
+            showError('');
+            const id = document.getElementById('edit-id').value;
+            const payload = {
+                username: document.getElementById('username').value.trim(),
+                displayName: document.getElementById('displayName').value.trim(),
+                password: document.getElementById('password').value,
+                permissions: readPerms(),
+                isActive: document.getElementById('isActive').checked
+            };
+
+            if (!id && !payload.password) {
+                showError('Mot de passe requis pour un nouveau compte');
+                return;
+            }
+            if (id && !payload.password) delete payload.password;
+
+            const res = await fetch(id ? `/api/users/${id}` : '/api/users', {
+                method: id ? 'PATCH' : 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+                showError(data.error || 'Erreur enregistrement');
+                return;
+            }
+            await loadUsers();
+            resetForm();
+        }
+
+        function renderUsers() {
+            const rows = document.getElementById('users-rows');
+            if (!users.length) {
+                rows.innerHTML = `<tr><td colspan="5" class="px-4 py-6 text-center text-gray-500">Aucun compte en base (le compte système env fonctionne toujours).</td></tr>`;
+                return;
+            }
+            rows.innerHTML = users.map(u => {
+                const perms = permissionKeys.filter(k => u.permissions?.[k]).map(k => permissionLabels[k] || k);
+                return `<tr>
+                    <td class="px-4 py-2 font-medium">${escapeHtml(u.username)}</td>
+                    <td class="px-4 py-2">${escapeHtml(u.displayName || '')}</td>
+                    <td class="px-4 py-2 text-xs text-gray-600 dark:text-gray-300">${perms.map(escapeHtml).join(' · ') || '—'}</td>
+                    <td class="px-4 py-2">${u.isActive === false ? '<span class="text-red-600">Inactif</span>' : '<span class="text-green-600">Actif</span>'}</td>
+                    <td class="px-4 py-2 text-right whitespace-nowrap">
+                        <button onclick="editUser('${u.id}')" class="text-blue-600 text-xs font-medium mr-2">Modifier</button>
+                        <button onclick="deleteUser('${u.id}', '${escapeHtml(u.username)}')" class="text-red-600 text-xs font-medium">Supprimer</button>
+                    </td>
+                </tr>`;
+            }).join('');
+        }
+
+        async function loadUsers() {
+            const res = await fetch('/api/users');
+            const data = await res.json();
+            if (res.status === 403) {
+                showError('Accès admin requis');
+                return;
+            }
+            if (!res.ok || !data.success) {
+                showError(data.error || 'Impossible de charger les comptes');
+                return;
+            }
+            permissionKeys = data.permissionKeys || [];
+            permissionLabels = data.permissionLabels || {};
+            users = data.users || [];
+            if (!document.getElementById('edit-id').value) renderPermChecks({});
+            renderUsers();
+        }
+
+        async function init() {
+            const meRes = await fetch('/api/me');
+            const me = await meRes.json();
+            if (!meRes.ok || !me.success) {
+                window.location.href = '/login';
+                return;
+            }
+            if (!me.user?.permissions?.admin) {
+                showError('Accès admin requis');
+                document.getElementById('user-form').classList.add('hidden');
+                return;
+            }
+            document.getElementById('me-label').textContent = `${me.user.displayName || me.user.username} (admin)`;
+            await loadUsers();
+        }
+
+        init();
+    </script>
+</body>
+</html>

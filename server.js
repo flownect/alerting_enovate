@@ -14,6 +14,17 @@ const { generateAlerts } = require('./services/alert-generator');
 const microsoftPlanner = require('./services/microsoft-planner');
 const { StudioDashboard, buildDashboard } = require('./services/studio-dashboard');
 const adxStatus = require('./services/adx-status');
+const {
+    AppUsers,
+    PERMISSION_KEYS,
+    PERMISSION_LABELS,
+    FULL_PERMISSIONS,
+    effectivePermissions,
+    hasStudioAccess,
+    hasDashboardAccess,
+    canAccessPath,
+    defaultLanding
+} = require('./services/app-users');
 
 // Timeout pour les requêtes API (120 secondes)
 const FETCH_TIMEOUT = 120000;
@@ -23,6 +34,8 @@ const DASHBOARD_USER = process.env.DASHBOARD_USER || 'enovate';
 const DASHBOARD_PASS = process.env.DASHBOARD_PASS || '@operations2026';
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const SESSION_DURATION = 7 * 24 * 60 * 60 * 1000; // 7 jours en ms
+
+const appUsers = new AppUsers(process.env.DATABASE_URL || null);
 
 // Stockage des sessions en mémoire (simple pour ce cas d'usage)
 const sessions = new Map();
@@ -43,25 +56,85 @@ function generateSessionToken() {
     return crypto.randomBytes(32).toString('hex');
 }
 
-// Vérifier si une session est valide
-function isSessionValid(token) {
+// Vérifier si une session est valide → objet session ou null
+function getSession(token) {
+    if (!token) return null;
     const session = sessions.get(token);
-    if (!session) return false;
+    if (!session) return null;
     if (Date.now() > session.expiresAt) {
         sessions.delete(token);
-        return false;
+        return null;
     }
-    return true;
+    return session;
 }
 
-// Créer une nouvelle session
-function createSession() {
+function isSessionValid(token) {
+    return Boolean(getSession(token));
+}
+
+// Créer une nouvelle session liée à un utilisateur
+function createSession(user) {
     const token = generateSessionToken();
     sessions.set(token, {
         createdAt: Date.now(),
-        expiresAt: Date.now() + SESSION_DURATION
+        expiresAt: Date.now() + SESSION_DURATION,
+        user: {
+            id: user.id || null,
+            username: user.username,
+            displayName: user.displayName || user.username,
+            permissions: effectivePermissions(user.permissions || FULL_PERMISSIONS),
+            isSystem: Boolean(user.isSystem)
+        }
     });
     return token;
+}
+
+function getRequestUser(req) {
+    const session = getSession(req.cookies?.session);
+    return session?.user || null;
+}
+
+function requireLoggedIn(req, res, next) {
+    const user = getRequestUser(req);
+    if (!user) {
+        return res.status(401).json({ success: false, error: 'Non authentifié', code: 'UNAUTHORIZED' });
+    }
+    req.user = user;
+    next();
+}
+
+function requireAdmin(req, res, next) {
+    requireLoggedIn(req, res, () => {
+        if (!req.user.permissions?.admin) {
+            return res.status(403).json({ success: false, error: 'Accès admin requis', code: 'FORBIDDEN' });
+        }
+        next();
+    });
+}
+
+function requireStudioAccess(req, res, next) {
+    requireLoggedIn(req, res, () => {
+        if (!hasStudioAccess(req.user.permissions)) {
+            return res.status(403).json({ success: false, error: 'Accès Studio requis', code: 'FORBIDDEN' });
+        }
+        next();
+    });
+}
+
+function requirePerm(key) {
+    return (req, res, next) => {
+        requireLoggedIn(req, res, () => {
+            const p = req.user.permissions || {};
+            if (!p[key]) {
+                return res.status(403).json({
+                    success: false,
+                    error: `Droit manquant: ${PERMISSION_LABELS[key] || key}`,
+                    code: 'FORBIDDEN'
+                });
+            }
+            next();
+        });
+    };
 }
 
 const app = express();
@@ -82,7 +155,7 @@ app.use('/api/slack', slackRouter);
 app.use('/api/alerts', alertsRouter);
 
 // Route pour tester manuellement l'envoi des alertes
-app.post('/api/test-slack-alerts', sessionAuth, async (req, res) => {
+app.post('/api/test-slack-alerts', requireAdmin, async (req, res) => {
     try {
         log('TEST', 'Envoi manuel des alertes Slack (recalcul complet Nova)...');
         // fresh=true → refetch Trello sans cache + campaign-stats + recalcul
@@ -142,24 +215,49 @@ app.get('/login', (req, res) => {
 
 // Traitement du login
 app.use(express.urlencoded({ extended: true }));
-app.post('/login', (req, res) => {
+app.post('/login', async (req, res) => {
     const { username, password } = req.body;
-    
-    if (username === DASHBOARD_USER && password === DASHBOARD_PASS) {
-        const token = createSession();
+    const name = String(username || '').trim();
+
+    try {
+        let user = null;
+
+        // Compte système env = full admin
+        if (name === DASHBOARD_USER && password === DASHBOARD_PASS) {
+            user = {
+                id: null,
+                username: DASHBOARD_USER,
+                displayName: 'Système',
+                permissions: { ...FULL_PERMISSIONS },
+                isSystem: true
+            };
+        } else {
+            user = await appUsers.authenticate(name, password);
+        }
+
+        if (!user || user.isActive === false) {
+            log('AUTH', `Échec de connexion pour ${name}`);
+            return res.redirect('/login?error=1');
+        }
+
+        const token = createSession(user);
         res.cookie('session', token, {
             httpOnly: true,
             maxAge: SESSION_DURATION,
             sameSite: 'lax'
         });
-        log('AUTH', `Connexion réussie pour ${username}`);
-        // Redirection relative pour fonctionner sur n'importe quel domaine
-        const redirectUrl = req.query.redirect || '/dashboard.html';
+        log('AUTH', `Connexion réussie pour ${user.username}`);
+
+        const wanted = req.query.redirect;
+        let redirectUrl = wanted || defaultLanding(user.permissions);
+        if (wanted && !canAccessPath(user.permissions, wanted)) {
+            redirectUrl = defaultLanding(user.permissions);
+        }
         return res.redirect(redirectUrl);
+    } catch (error) {
+        log('AUTH', `Erreur login: ${error.message}`);
+        return res.redirect('/login?error=1');
     }
-    
-    log('AUTH', `Échec de connexion pour ${username}`);
-    res.redirect('/login?error=1');
 });
 
 // Déconnexion
@@ -172,25 +270,107 @@ app.get('/logout', (req, res) => {
     res.redirect('/login');
 });
 
-// Middleware d'authentification par session
+// Middleware d'authentification par session + droits pages
 function sessionAuth(req, res, next) {
     // Ne pas protéger les routes API, login, logout
     if (req.path.startsWith('/api/') || req.path === '/login' || req.path === '/logout') {
         return next();
     }
-    
-    const token = req.cookies.session;
-    if (token && isSessionValid(token)) {
-        return next();
+
+    const session = getSession(req.cookies.session);
+    if (!session?.user) {
+        return res.redirect('/login');
     }
-    
-    res.redirect('/login');
+
+    req.user = session.user;
+
+    const pathName = req.path === '/' ? '/dashboard.html' : req.path;
+    if (!canAccessPath(session.user.permissions, pathName)) {
+        const fallback = defaultLanding(session.user.permissions);
+        if (fallback.startsWith('/login')) {
+            return res.status(403).send('Accès refusé — aucun droit configuré.');
+        }
+        return res.redirect(fallback);
+    }
+
+    return next();
 }
 
 // Appliquer l'auth par session
 app.use(sessionAuth);
 
 app.use(express.static(path.join(__dirname, 'public')));
+
+// Profil session + droits (pour UI)
+app.get('/api/me', requireLoggedIn, (req, res) => {
+    res.json({
+        success: true,
+        user: req.user,
+        permissionKeys: PERMISSION_KEYS,
+        permissionLabels: PERMISSION_LABELS,
+        timestamp: new Date().toISOString()
+    });
+});
+
+// Admin — gestion des comptes
+app.get('/api/users', requireAdmin, async (req, res) => {
+    try {
+        const users = await appUsers.listUsers();
+        res.json({
+            success: true,
+            users,
+            permissionKeys: PERMISSION_KEYS,
+            permissionLabels: PERMISSION_LABELS,
+            timestamp: new Date().toISOString()
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+app.post('/api/users', requireAdmin, async (req, res) => {
+    try {
+        const user = await appUsers.createUser({
+            username: req.body.username,
+            password: req.body.password,
+            displayName: req.body.displayName,
+            permissions: req.body.permissions,
+            isActive: req.body.isActive
+        });
+        log('AUTH', `Compte créé: ${user.username} par ${req.user.username}`);
+        res.json({ success: true, user });
+    } catch (error) {
+        const status = error.code === 'DUPLICATE' || error.code === 'VALIDATION' ? 400 : 500;
+        res.status(status).json({ success: false, error: error.message, code: error.code });
+    }
+});
+
+app.patch('/api/users/:id', requireAdmin, async (req, res) => {
+    try {
+        const user = await appUsers.updateUser(req.params.id, {
+            displayName: req.body.displayName,
+            password: req.body.password || undefined,
+            permissions: req.body.permissions,
+            isActive: req.body.isActive
+        });
+        log('AUTH', `Compte maj #${req.params.id} par ${req.user.username}`);
+        res.json({ success: true, user });
+    } catch (error) {
+        const status = error.code === 'NOT_FOUND' ? 404 : (error.code === 'VALIDATION' ? 400 : 500);
+        res.status(status).json({ success: false, error: error.message, code: error.code });
+    }
+});
+
+app.delete('/api/users/:id', requireAdmin, async (req, res) => {
+    try {
+        const ok = await appUsers.deleteUser(req.params.id);
+        if (!ok) return res.status(404).json({ success: false, error: 'Utilisateur introuvable' });
+        log('AUTH', `Compte supprimé #${req.params.id} par ${req.user.username}`);
+        res.json({ success: true });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
 
 // Configuration API
 const NOVA_API_KEY = process.env.NOVA_API_KEY;
@@ -403,13 +583,14 @@ async function loadStudioBoardWithNova() {
 }
 
 /** Dashboard Studio : par personne / [ID]|[PUSH]|autres / J0–J2 + stockage */
-app.get('/api/studio/dashboard', async (req, res) => {
+app.get('/api/studio/dashboard', requirePerm('studio_dashboard'), async (req, res) => {
     try {
         if (!microsoftPlanner.isConfigured()) return studioConfigError(res);
 
         log('Studio', '→ Dashboard Planner…');
         const startTime = Date.now();
-        const board = await microsoftPlanner.getBoard();
+        const { planId, columns } = await loadStudioBoardWithNova();
+        const board = { planId, columns };
         const dashboard = buildDashboard(board);
 
         let storage = { stored: false };
@@ -428,8 +609,9 @@ app.get('/api/studio/dashboard', async (req, res) => {
 
         res.json({
             success: true,
-            planId: board.planId,
+            planId,
             dashboard,
+            assigneeMap: microsoftPlanner.loadAssigneeMap(),
             storage,
             timestamp: new Date().toISOString()
         });
@@ -447,11 +629,28 @@ app.get('/api/studio/dashboard', async (req, res) => {
     }
 });
 
+/** Enregistre le nom d'affichage d'un assigné Planner (sans User.Read.All). */
+app.post('/api/studio/assignees', requireStudioAccess, async (req, res) => {
+    try {
+        const userId = req.body?.userId || req.body?.id;
+        const name = req.body?.name || req.body?.displayName;
+        const saved = microsoftPlanner.saveAssigneeName(userId, name);
+        res.json({ success: true, assignee: saved, timestamp: new Date().toISOString() });
+    } catch (error) {
+        res.status(400).json({
+            success: false,
+            error: error.message,
+            code: error.code || 'ASSIGNEE_SAVE_ERROR',
+            timestamp: new Date().toISOString()
+        });
+    }
+});
+
 /**
  * Board Studio : tâches groupées par statut Nova (Live / Programmé / …)
  * pour l'onglet board (ex-vue table).
  */
-app.get('/api/studio/planner', async (req, res) => {
+app.get('/api/studio/planner', requirePerm('studio_board'), async (req, res) => {
     try {
         if (!microsoftPlanner.isConfigured()) return studioConfigError(res);
 
@@ -508,7 +707,7 @@ app.get('/api/studio/planner', async (req, res) => {
 });
 
 /** Déplace une tâche Planner vers OKMEL (Tasks.ReadWrite.All requis). */
-app.post('/api/studio/tasks/:taskId/okmel', async (req, res) => {
+app.post('/api/studio/tasks/:taskId/okmel', requireStudioAccess, async (req, res) => {
     try {
         if (!microsoftPlanner.isConfigured()) return studioConfigError(res);
 
@@ -2152,6 +2351,17 @@ app.listen(PORT, async () => {
     
     // Initialiser la base de données
     await initializeDatabase();
+
+    try {
+        const seed = await appUsers.ensureSeedAdmin();
+        if (seed.seeded) {
+            log('AUTH', `✅ Compte admin seed (${seed.mode}) — user=${process.env.APP_ADMIN_USER || 'admin'}`);
+        } else {
+            log('AUTH', `✅ Compte admin déjà présent (${seed.mode})`);
+        }
+    } catch (e) {
+        log('AUTH', `⚠️ Seed admin: ${e.message}`);
+    }
     
     // Lancer le tracking au démarrage si dans la fenêtre 7h-21h (Paris)
     if (process.env.DATABASE_URL) {

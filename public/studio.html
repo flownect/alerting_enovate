@@ -3,116 +3,215 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Studio Planner - E-NOVATE</title>
+    <meta name="robots" content="noindex, nofollow">
+    <title>Studio Planner - E-Novate</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        team1: { light: '#8B5CF6', dark: '#7C3AED' },
+                        team2: { light: '#10B981', dark: '#059669' },
+                        team3: { light: '#3B82F6', dark: '#2563EB' },
+                        team4: { light: '#F59E0B', dark: '#D97706' },
+                        team5: { light: '#EC4899', dark: '#DB2777' },
+                    }
+                }
+            }
+        }
+    </script>
     <style>
-        .tab-active { color: #2563eb; border-bottom-color: #2563eb; }
+        .loader {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #3b82f6;
+            border-radius: 50%;
+            width: 20px;
+            height: 20px;
+            animation: spin 1s linear infinite;
+            display: inline-block;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .badge-team1 { background-color: #8B5CF6; }
+        .badge-team2 { background-color: #10B981; }
+        .badge-team3 { background-color: #3B82F6; }
+        .badge-team4 { background-color: #F59E0B; }
+        .badge-team5 { background-color: #EC4899; }
         .kind-id { background: #dbeafe; color: #1e40af; }
         .kind-push { background: #fce7f3; color: #9d174d; }
         .kind-other { background: #f3f4f6; color: #374151; }
         .dark .kind-id { background: rgba(30,64,175,.35); color: #93c5fd; }
         .dark .kind-push { background: rgba(157,23,77,.35); color: #f9a8d4; }
         .dark .kind-other { background: rgba(55,65,81,.6); color: #d1d5db; }
+        .ticket-card { border-left: 4px solid #3B82F6; }
+        .ticket-card.kind-border-id { border-left-color: #2563eb; }
+        .ticket-card.kind-border-push { border-left-color: #db2777; }
+        .ticket-card.kind-border-other { border-left-color: #9ca3af; }
         .nova-live { border-top: 3px solid #16a34a; }
         .nova-prog { border-top: 3px solid #2563eb; }
         .nova-able { border-top: 3px solid #059669; }
         .nova-unk { border-top: 3px solid #9ca3af; }
     </style>
 </head>
-<body class="bg-gray-50 dark:bg-gray-900 min-h-screen">
-    <header class="bg-white dark:bg-gray-800 shadow-sm border-b border-gray-200 dark:border-gray-700">
-        <div class="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-4">
+<body class="bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100 min-h-screen">
+
+    <header class="bg-white dark:bg-gray-800 shadow-md sticky top-0 z-50">
+        <div class="max-w-[1800px] mx-auto px-4 py-3">
             <div class="flex items-center justify-between gap-4 flex-wrap">
                 <div class="flex items-center gap-4">
-                    <a href="/dashboard.html" class="text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white">
-                        <i class="fas fa-arrow-left"></i>
-                    </a>
-                    <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Studio Planner</h1>
+                    <a href="/dashboard.html" class="text-gray-500 hover:text-gray-800 dark:hover:text-white" title="Retour dashboard">←</a>
+                    <div>
+                        <h1 class="text-xl font-bold text-gray-900 dark:text-white">🎨 Studio Planner</h1>
+                        <p class="text-sm text-gray-500 dark:text-gray-400">Demandes · Attente · En cours · Modifs</p>
+                    </div>
                 </div>
-                <button
-                    id="refresh-btn"
-                    onclick="refreshCurrent()"
-                    class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium disabled:opacity-50"
-                >
-                    <i class="fas fa-sync-alt mr-2"></i>Actualiser
-                </button>
+                <div class="flex items-center gap-3 flex-wrap">
+                    <div class="flex items-center gap-2 text-sm">
+                        <div class="bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 px-3 py-1 rounded-full font-semibold">
+                            <span id="stat-tickets">0</span> tickets
+                        </div>
+                        <div class="bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-400 px-3 py-1 rounded-full font-semibold">
+                            <span id="stat-id">0</span> [ID]
+                        </div>
+                        <div class="bg-pink-100 dark:bg-pink-900/30 text-pink-700 dark:text-pink-400 px-3 py-1 rounded-full font-semibold">
+                            <span id="stat-push">0</span> [PUSH]
+                        </div>
+                    </div>
+                    <span id="status-time" class="text-xs text-gray-400"></span>
+                    <button id="refresh-btn" onclick="refreshAll()"
+                        class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium disabled:opacity-50">
+                        Rafraîchir
+                    </button>
+                </div>
             </div>
-            <nav class="mt-4 flex gap-1 border-b border-gray-200 dark:border-gray-700">
-                <button id="tab-dashboard" onclick="switchTab('dashboard')"
-                    class="px-4 py-2 text-sm font-semibold border-b-2 tab-active">
-                    Tableau de bord
-                </button>
-                <button id="tab-board" onclick="switchTab('board')"
-                    class="px-4 py-2 text-sm font-semibold text-gray-500 dark:text-gray-400 border-b-2 border-transparent hover:text-gray-700 dark:hover:text-gray-300">
-                    Board Nova
-                </button>
-            </nav>
         </div>
     </header>
 
-    <main class="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
-        <div id="status-bar" class="mb-4 text-sm text-gray-600 dark:text-gray-400"></div>
+    <div id="loading-state" class="max-w-[1800px] mx-auto px-4 py-12 text-center">
+        <div class="loader mx-auto mb-4"></div>
+        <p class="text-gray-500 dark:text-gray-400">Chargement Studio…</p>
+    </div>
 
-        <div id="loading" class="hidden text-center py-12">
-            <div class="inline-block animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
-            <p class="mt-4 text-gray-600 dark:text-gray-400">Chargement…</p>
+    <div id="error" class="hidden max-w-[1800px] mx-auto px-4 pt-4">
+        <div class="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4 text-red-800 dark:text-red-400">
+            <p id="error-message" class="font-medium"></p>
+            <p id="error-hint" class="text-sm mt-1 opacity-80"></p>
+        </div>
+    </div>
+
+    <div id="studio-wrapper" class="hidden max-w-[1800px] mx-auto px-4 py-6 space-y-6">
+
+        <div id="unmapped-banner" class="hidden bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-3 text-sm text-amber-900 dark:text-amber-200">
+            Des assignés Planner n’ont pas encore de nom. Clique sur <strong>Nommer</strong> sur une carte personne (Graph User.Read.All absent).
         </div>
 
-        <div id="error" class="hidden bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4 mb-6">
-            <div class="flex items-start gap-2 text-red-800 dark:text-red-400">
-                <i class="fas fa-exclamation-circle mt-0.5"></i>
-                <div>
-                    <p id="error-message" class="font-medium"></p>
-                    <p id="error-hint" class="text-sm mt-1 opacity-80"></p>
+        <!-- Vue personnes (style Vue Pôles) -->
+        <section>
+            <h2 class="text-lg font-semibold mb-4 text-gray-700 dark:text-gray-300">Vue personnes</h2>
+            <div id="people-cards" class="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4"></div>
+        </section>
+
+        <!-- Onglets -->
+        <div class="flex gap-2 border-b border-gray-200 dark:border-gray-700 flex-wrap">
+            <button onclick="switchMainTab('all')" id="main-tab-all"
+                class="px-6 py-3 font-semibold text-blue-600 border-b-2 border-blue-600 transition">
+                Toutes <span id="main-count-all" class="ml-1 bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 px-2 py-0.5 rounded-full text-sm">0</span>
+            </button>
+            <button onclick="switchMainTab('idpush')" id="main-tab-idpush"
+                class="px-6 py-3 font-semibold text-gray-500 dark:text-gray-400 border-b-2 border-transparent hover:text-gray-700 dark:hover:text-gray-300 transition">
+                [ID] &amp; [PUSH] <span id="main-count-idpush" class="ml-1 bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400 px-2 py-0.5 rounded-full text-sm">0</span>
+            </button>
+            <button onclick="switchMainTab('board')" id="main-tab-board"
+                class="px-6 py-3 font-semibold text-gray-500 dark:text-gray-400 border-b-2 border-transparent hover:text-gray-700 dark:hover:text-gray-300 transition">
+                Board Nova
+            </button>
+        </div>
+
+        <!-- Liste tickets -->
+        <section id="section-tickets">
+            <div class="flex items-center justify-between mb-3 gap-2 flex-wrap">
+                <h3 class="text-lg font-semibold text-gray-800 dark:text-white">Tickets</h3>
+                <div class="flex gap-2">
+                    <button onclick="setTicketFilter('all')" id="tf-all" class="px-3 py-1 rounded-lg bg-blue-600 text-white text-xs font-medium">Toutes colonnes</button>
+                    <button onclick="setTicketFilter('demandes')" id="tf-demandes" class="px-3 py-1 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-medium">Demandes</button>
+                    <button onclick="setTicketFilter('attente')" id="tf-attente" class="px-3 py-1 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-medium">Attente</button>
+                    <button onclick="setTicketFilter('en_cours')" id="tf-en_cours" class="px-3 py-1 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-medium">En cours</button>
+                    <button onclick="setTicketFilter('modifications')" id="tf-modifications" class="px-3 py-1 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-medium">Modifs</button>
                 </div>
             </div>
-        </div>
-
-        <!-- Dashboard -->
-        <div id="panel-dashboard" class="space-y-6">
-            <section>
-                <h2 class="text-lg font-semibold text-gray-900 dark:text-white mb-3">Vue globale</h2>
-                <div id="global-cards" class="grid md:grid-cols-2 xl:grid-cols-4 gap-4"></div>
-            </section>
-            <section>
-                <div class="flex items-center justify-between mb-3 gap-2 flex-wrap">
-                    <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Par personne</h2>
-                    <label class="text-sm text-gray-600 dark:text-gray-400 flex items-center gap-2">
-                        <input type="checkbox" id="filter-id-only" class="rounded" onchange="renderPeople()">
-                        Focus [ID] seulement
-                    </label>
-                </div>
-                <div id="people-table-wrap" class="overflow-x-auto bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm">
-                    <table class="min-w-full text-sm">
-                        <thead class="bg-gray-100 dark:bg-gray-700/60 text-left text-gray-700 dark:text-gray-200">
-                            <tr id="people-head"></tr>
-                        </thead>
-                        <tbody id="people-rows" class="divide-y divide-gray-200 dark:divide-gray-700"></tbody>
-                    </table>
-                </div>
-            </section>
-        </div>
+            <div id="tickets-container" class="grid md:grid-cols-2 gap-3"></div>
+            <div id="no-tickets" class="hidden bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4 text-center">
+                <span class="text-2xl">✅</span>
+                <p class="mt-1 text-green-700 dark:text-green-400 text-sm">Aucun ticket dans ce filtre</p>
+            </div>
+        </section>
 
         <!-- Board Nova -->
-        <div id="panel-board" class="hidden">
+        <section id="section-board" class="hidden">
             <div id="nova-board" class="grid lg:grid-cols-4 md:grid-cols-2 gap-4"></div>
-        </div>
-    </main>
+        </section>
+    </div>
 
     <script>
-        let currentTab = 'dashboard';
-        let dashData = null;
-        let boardData = null;
-
         const COL_LABELS = {
             demandes: 'Demandes',
-            attente: 'Attente validation',
+            attente: 'Attente',
             en_cours: 'En cours',
-            modifications: 'Modifs demandées'
+            modifications: 'Modifs'
         };
-        const KIND_LABELS = { id: '[ID]', push: '[PUSH]', other: 'Autres' };
         const FOCUS_COLS = ['demandes', 'attente', 'en_cours', 'modifications'];
+        const TEAM_STYLES = [
+            { border: 'border-t-violet-500', badge: 'bg-violet-500' },
+            { border: 'border-t-emerald-500', badge: 'bg-emerald-500' },
+            { border: 'border-t-blue-500', badge: 'bg-blue-500' },
+            { border: 'border-t-amber-500', badge: 'bg-amber-500' },
+            { border: 'border-t-pink-500', badge: 'bg-pink-500' }
+        ];
+        const KIND_LABELS = { id: '[ID]', push: '[PUSH]', other: 'Autres' };
+
+        let dashData = null;
+        let boardData = null;
+        let mainTab = 'all';
+        let ticketFilter = 'all';
+        let selectedPersonId = null;
+        let currentUser = null;
+
+        function perms() {
+            return currentUser?.permissions || {};
+        }
+
+        function canStudioDashboard() {
+            return Boolean(perms().studio_dashboard);
+        }
+        function canStudioBoard() {
+            return Boolean(perms().studio_board);
+        }
+
+        function applyPermissionUi() {
+            const tabAll = document.getElementById('main-tab-all');
+            const tabId = document.getElementById('main-tab-idpush');
+            const tabBoard = document.getElementById('main-tab-board');
+            const showDash = canStudioDashboard();
+            tabAll.classList.toggle('hidden', !showDash);
+            tabId.classList.toggle('hidden', !showDash);
+            tabBoard.classList.toggle('hidden', !canStudioBoard());
+
+            const peopleSection = document.querySelector('#people-cards')?.closest('section');
+            if (peopleSection) {
+                peopleSection.classList.toggle('hidden', !showDash);
+            }
+
+            // Lien retour Trading seulement si droit trading
+            const back = document.querySelector('a[href="/dashboard.html"]');
+            if (back) back.classList.toggle('hidden', !perms().trading);
+        }
+
+        function firstAllowedTab() {
+            if (canStudioDashboard()) return 'all';
+            if (canStudioBoard()) return 'board';
+            return null;
+        }
 
         function escapeHtml(s) {
             return String(s ?? '')
@@ -123,193 +222,252 @@
         }
 
         function hintForCode(code) {
-            if (code === 'MS_CONFIG_MISSING') {
-                return 'Renseigne MS_CLIENT_ID / MS_CLIENT_SECRET dans .env.';
-            }
+            if (code === 'MS_CONFIG_MISSING') return 'Renseigne MS_CLIENT_ID / MS_CLIENT_SECRET dans .env.';
             if (code === 'MS_AUTH_FAILED' || code === 'MS_GRAPH_FORBIDDEN') {
-                return 'Vérifie le secret Azure et le consent admin (Tasks.Read.All / Tasks.ReadWrite.All pour OKMEL).';
+                return 'Vérifie le secret Azure et le consent admin (Tasks.Read.All / Tasks.ReadWrite.All).';
             }
             return '';
         }
 
-        function switchTab(tab) {
-            currentTab = tab;
-            document.getElementById('panel-dashboard').classList.toggle('hidden', tab !== 'dashboard');
-            document.getElementById('panel-board').classList.toggle('hidden', tab !== 'board');
-
-            const dashBtn = document.getElementById('tab-dashboard');
-            const boardBtn = document.getElementById('tab-board');
-            dashBtn.classList.toggle('tab-active', tab === 'dashboard');
-            dashBtn.classList.toggle('text-gray-500', tab !== 'dashboard');
-            boardBtn.classList.toggle('tab-active', tab === 'board');
-            boardBtn.classList.toggle('text-gray-500', tab !== 'board');
-            boardBtn.classList.toggle('border-transparent', tab !== 'board');
-            dashBtn.classList.toggle('border-transparent', tab !== 'dashboard');
-
-            if (tab === 'dashboard' && !dashData) loadDashboard();
-            if (tab === 'board' && !boardData) loadBoard();
+        function colCount(block, kinds) {
+            if (!block) return 0;
+            return kinds.reduce((s, k) => s + (block.total?.[k] || 0), 0);
         }
 
-        function refreshCurrent() {
-            if (currentTab === 'dashboard') {
-                dashData = null;
-                loadDashboard();
-            } else {
-                boardData = null;
-                loadBoard();
-            }
-        }
-
-        function setLoading(on) {
-            document.getElementById('loading').classList.toggle('hidden', !on);
-            document.getElementById('refresh-btn').disabled = on;
-            if (on) document.getElementById('error').classList.add('hidden');
-        }
-
-        function showError(msg, hint) {
-            document.getElementById('error-message').textContent = msg;
-            document.getElementById('error-hint').textContent = hint || '';
-            document.getElementById('error').classList.remove('hidden');
-        }
-
-        function kindChip(kind, n) {
-            const cls = kind === 'id' ? 'kind-id' : kind === 'push' ? 'kind-push' : 'kind-other';
-            return `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium ${cls}" title="${KIND_LABELS[kind]}">${KIND_LABELS[kind]} <strong>${n}</strong></span>`;
-        }
-
-        function jLine(block, kindFilter) {
-            const kinds = kindFilter ? [kindFilter] : ['id', 'push', 'other'];
+        function jSummary(block, kinds) {
+            if (!block) return 'J0 0 · J1 0 · J2 0';
             return ['j0', 'j1', 'j2'].map(j => {
-                const sum = kinds.reduce((s, k) => s + (block[j]?.[k] || 0), 0);
-                if (!sum) return `<span class="text-gray-300 dark:text-gray-600">${j.toUpperCase()} 0</span>`;
-                return `<span class="font-medium text-amber-700 dark:text-amber-300">${j.toUpperCase()} ${sum}</span>`;
+                const n = kinds.reduce((s, k) => s + (block[j]?.[k] || 0), 0);
+                return `${j.toUpperCase()} ${n}`;
             }).join(' · ');
         }
 
-        function renderGlobal() {
-            const wrap = document.getElementById('global-cards');
-            if (!dashData?.dashboard?.global) {
-                wrap.innerHTML = '';
-                return;
-            }
-            const g = dashData.dashboard.global;
-            wrap.innerHTML = FOCUS_COLS.map(col => {
-                const block = g[col];
-                const t = block.total;
-                return `
-                <div class="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-4 shadow-sm">
-                    <div class="text-sm font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">${escapeHtml(COL_LABELS[col])}</div>
-                    <div class="mt-2 text-3xl font-bold text-gray-900 dark:text-white">${t.total}</div>
-                    <div class="mt-3 flex flex-wrap gap-1.5">
-                        ${kindChip('id', t.id)}
-                        ${kindChip('push', t.push)}
-                        ${kindChip('other', t.other)}
-                    </div>
-                    <div class="mt-3 text-xs text-gray-600 dark:text-gray-400">${jLine(block)}</div>
-                    <div class="mt-1 text-xs text-blue-700 dark:text-blue-300">[ID] J0–J2 : ${jLine(block, 'id')}</div>
-                </div>`;
-            }).join('');
+        function activeKinds() {
+            return mainTab === 'idpush' ? ['id', 'push'] : ['id', 'push', 'other'];
         }
 
-        function renderPeople() {
-            const head = document.getElementById('people-head');
-            const rows = document.getElementById('people-rows');
-            const idOnly = document.getElementById('filter-id-only').checked;
+        function switchMainTab(tab) {
+            if ((tab === 'all' || tab === 'idpush') && !canStudioDashboard()) return;
+            if (tab === 'board' && !canStudioBoard()) return;
+
+            mainTab = tab;
+            selectedPersonId = null;
+
+            ['all', 'idpush', 'board'].forEach(t => {
+                const btn = document.getElementById(`main-tab-${t}`);
+                const active = t === tab;
+                btn.classList.toggle('text-blue-600', active);
+                btn.classList.toggle('border-blue-600', active);
+                btn.classList.toggle('text-gray-500', !active);
+                btn.classList.toggle('dark:text-gray-400', !active);
+                btn.classList.toggle('border-transparent', !active);
+            });
+
+            document.getElementById('section-tickets').classList.toggle('hidden', tab === 'board');
+            document.getElementById('section-board').classList.toggle('hidden', tab !== 'board');
+
+            renderPeopleCards();
+            if (tab === 'board') {
+                if (!boardData) loadBoard();
+                else renderBoard();
+            } else {
+                renderTickets();
+            }
+        }
+
+        function setTicketFilter(f) {
+            ticketFilter = f;
+            FOCUS_COLS.concat(['all']).forEach(k => {
+                const btn = document.getElementById(`tf-${k}`);
+                if (!btn) return;
+                const active = k === f;
+                btn.className = active
+                    ? 'px-3 py-1 rounded-lg bg-blue-600 text-white text-xs font-medium'
+                    : 'px-3 py-1 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-medium';
+            });
+            renderTickets();
+        }
+
+        function renderPeopleCards() {
+            const wrap = document.getElementById('people-cards');
             const people = dashData?.dashboard?.people || [];
+            const kinds = activeKinds();
 
-            head.innerHTML = `
-                <th class="px-3 py-3 font-semibold sticky left-0 bg-gray-100 dark:bg-gray-700/60">Personne</th>
-                ${FOCUS_COLS.map(c => `
-                    <th class="px-3 py-3 font-semibold text-center" colspan="${idOnly ? 1 : 3}">${escapeHtml(COL_LABELS[c])}</th>
-                `).join('')}
-            `;
+            wrap.innerHTML = people.map((p, idx) => {
+                const style = TEAM_STYLES[idx % TEAM_STYLES.length];
+                const demandes = colCount(p.columns.demandes, kinds);
+                const attente = colCount(p.columns.attente, kinds);
+                const enCours = colCount(p.columns.en_cours, kinds);
+                const modifs = colCount(p.columns.modifications, kinds);
+                const total = demandes + attente + enCours + modifs;
+                if (mainTab === 'idpush' && total === 0) return '';
 
-            // sub header
-            const sub = document.createElement('tr');
-            sub.className = 'bg-gray-50 dark:bg-gray-750 text-xs text-gray-500';
-            sub.innerHTML = `<th class="px-3 py-1"></th>` + FOCUS_COLS.map(() => {
-                if (idOnly) return `<th class="px-2 py-1 text-center">[ID] / J0–J2</th>`;
+                const nameBtn = p.mapped
+                    ? escapeHtml(p.name)
+                    : `<button type="button" onclick="event.stopPropagation(); nameAssignee('${escapeHtml(p.id)}')" class="underline decoration-dashed text-amber-700 dark:text-amber-300" title="${escapeHtml(p.id)}">Nommer</button>`;
+
+                const selected = selectedPersonId === p.id ? 'ring-2 ring-blue-500' : '';
+
                 return `
-                    <th class="px-2 py-1 text-center">[ID]</th>
-                    <th class="px-2 py-1 text-center">[PUSH]</th>
-                    <th class="px-2 py-1 text-center">Autres</th>`;
-            }).join('');
-            // inject after head: rebuild thead
-            const thead = head.parentElement;
-            [...thead.querySelectorAll('tr')].forEach((tr, i) => { if (i > 0) tr.remove(); });
-            thead.appendChild(sub);
-
-            if (!people.length) {
-                rows.innerHTML = `<tr><td colspan="20" class="px-4 py-8 text-center text-gray-500">Aucune personne assignée sur les colonnes suivies.</td></tr>`;
-                return;
-            }
-
-            rows.innerHTML = people.map(p => {
-                const cells = FOCUS_COLS.map(col => {
-                    const b = p.columns[col];
-                    if (idOnly) {
-                        const n = b.total.id || 0;
-                        return `<td class="px-2 py-2 text-center">
-                            <div class="font-semibold ${n ? 'text-blue-700 dark:text-blue-300' : 'text-gray-300'}">${n}</div>
-                            <div class="text-[10px] mt-0.5">${jLine(b, 'id')}</div>
-                        </td>`;
-                    }
-                    return ['id', 'push', 'other'].map(k => {
-                        const n = b.total[k] || 0;
-                        const j = ['j0','j1','j2'].map(j => b[j][k] || 0);
-                        const jTxt = (j[0] || j[1] || j[2])
-                            ? `J0 ${j[0]} · J1 ${j[1]} · J2 ${j[2]}`
-                            : '';
-                        return `<td class="px-2 py-2 text-center align-top">
-                            <div class="font-semibold ${n ? 'text-gray-900 dark:text-white' : 'text-gray-300'}">${n}</div>
-                            ${jTxt ? `<div class="text-[10px] text-amber-700 dark:text-amber-300 mt-0.5">${jTxt}</div>` : ''}
-                        </td>`;
-                    }).join('');
-                }).join('');
-
-                return `<tr class="hover:bg-gray-50 dark:hover:bg-gray-700/40">
-                    <td class="px-3 py-2 font-medium text-gray-900 dark:text-white sticky left-0 bg-white dark:bg-gray-800">${escapeHtml(p.name)}</td>
-                    ${cells}
-                </tr>`;
-            }).join('');
+                <div onclick="selectPerson('${escapeHtml(p.id)}')"
+                     class="bg-white dark:bg-gray-800 rounded-xl shadow p-4 border-t-4 ${style.border} cursor-pointer hover:shadow-md transition ${selected}">
+                    <div class="flex items-center justify-between mb-4 gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="${style.badge} text-white text-xs font-bold px-2 py-1 rounded flex-shrink-0">${total}</span>
+                            <span class="font-semibold text-gray-900 dark:text-white truncate">${nameBtn}</span>
+                        </div>
+                        ${!p.mapped ? '<span class="text-[10px] text-amber-600">sans nom</span>' : ''}
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div class="text-center p-2.5 bg-gray-50 dark:bg-gray-700 rounded-lg">
+                            <div class="text-xl font-bold ${demandes ? 'text-violet-600' : 'text-gray-400'}">${demandes}</div>
+                            <div class="text-[11px] text-gray-500">Demandes</div>
+                        </div>
+                        <div class="text-center p-2.5 bg-gray-50 dark:bg-gray-700 rounded-lg">
+                            <div class="text-xl font-bold ${attente ? 'text-amber-600' : 'text-gray-400'}">${attente}</div>
+                            <div class="text-[11px] text-gray-500">Attente</div>
+                            <div class="text-[10px] text-amber-700 dark:text-amber-300 mt-0.5">${jSummary(p.columns.attente, kinds)}</div>
+                        </div>
+                        <div class="text-center p-2.5 bg-gray-50 dark:bg-gray-700 rounded-lg">
+                            <div class="text-xl font-bold ${enCours ? 'text-blue-600' : 'text-gray-400'}">${enCours}</div>
+                            <div class="text-[11px] text-gray-500">En cours</div>
+                            <div class="text-[10px] text-amber-700 dark:text-amber-300 mt-0.5">${jSummary(p.columns.en_cours, kinds)}</div>
+                        </div>
+                        <div class="text-center p-2.5 bg-gray-50 dark:bg-gray-700 rounded-lg">
+                            <div class="text-xl font-bold ${modifs ? 'text-red-600' : 'text-gray-400'}">${modifs}</div>
+                            <div class="text-[11px] text-gray-500">Modifs</div>
+                        </div>
+                    </div>
+                    <div class="mt-3 flex flex-wrap gap-1 text-[10px]">
+                        <span class="kind-id px-1.5 py-0.5 rounded font-medium">[ID] ${(p.idWorkload || 0)}</span>
+                        <span class="kind-push px-1.5 py-0.5 rounded font-medium">[PUSH] ${(p.pushWorkload || 0)}</span>
+                    </div>
+                </div>`;
+            }).join('') || '<p class="text-sm text-gray-500 col-span-full">Aucune personne sur les colonnes suivies.</p>';
         }
 
-        async function loadDashboard() {
-            setLoading(true);
-            document.getElementById('status-bar').textContent = '';
+        function selectPerson(id) {
+            selectedPersonId = selectedPersonId === id ? null : id;
+            renderPeopleCards();
+            if (mainTab !== 'board') renderTickets();
+        }
+
+        async function nameAssignee(userId) {
+            const name = prompt('Nom de la personne assignée dans Planner :');
+            if (!name || !name.trim()) return;
             try {
-                const res = await fetch('/api/studio/dashboard');
+                const res = await fetch('/api/studio/assignees', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ userId, name: name.trim() })
+                });
                 const data = await res.json();
                 if (!res.ok || !data.success) {
-                    showError(data.error || `HTTP ${res.status}`, hintForCode(data.code));
+                    alert(data.error || 'Échec enregistrement');
                     return;
                 }
-                dashData = data;
-                const d = data.dashboard;
-                const stored = data.storage?.stored
-                    ? ` · stocké (${data.storage.tasks} tasks)`
-                    : (data.storage?.error ? ` · stockage: ${data.storage.error}` : '');
-                document.getElementById('status-bar').textContent =
-                    `${d.focusTaskCount} tickets (Demandes / Attente / En cours / Modifs) · ${d.people.length} personnes · ${new Date(data.timestamp).toLocaleString('fr-FR')}${stored}`;
-                renderGlobal();
-                renderPeople();
+                await loadDashboard();
             } catch (e) {
-                showError(e.message || 'Erreur réseau', '');
-            } finally {
-                setLoading(false);
+                alert(e.message || 'Erreur réseau');
             }
         }
 
-        function novaColClass(name) {
-            if (name === 'Live') return 'nova-live';
-            if (name === 'Programmé') return 'nova-prog';
-            if (name === 'Programmable') return 'nova-able';
-            return 'nova-unk';
+        function filteredTasks() {
+            let tasks = dashData?.dashboard?.tasks || [];
+            if (mainTab === 'idpush') {
+                tasks = tasks.filter(t => t.kind === 'id' || t.kind === 'push');
+            }
+            if (ticketFilter !== 'all') {
+                tasks = tasks.filter(t => t.bucketKey === ticketFilter);
+            }
+            if (selectedPersonId) {
+                tasks = tasks.filter(t =>
+                    (t.assignees || []).some(a => a.id === selectedPersonId) ||
+                    (t.assigneeIds || []).includes(selectedPersonId)
+                );
+            }
+            return tasks;
         }
 
         function kindBadge(kind) {
             const cls = kind === 'id' ? 'kind-id' : kind === 'push' ? 'kind-push' : 'kind-other';
-            return `<span class="inline-flex px-1.5 py-0.5 rounded text-[10px] font-semibold ${cls}">${KIND_LABELS[kind] || kind}</span>`;
+            return `<span class="inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold ${cls}">${KIND_LABELS[kind] || kind}</span>`;
+        }
+
+        function novaBadge(status, matched) {
+            if (!matched) return '<span class="bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 text-[10px] font-medium px-1.5 py-0.5 rounded">non trouvé</span>';
+            const map = {
+                Live: 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300',
+                'Programmé': 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300',
+                Programmable: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'
+            };
+            const cls = map[status] || 'bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-300';
+            return `<span class="inline-flex px-1.5 py-0.5 rounded text-[10px] font-medium ${cls}">${escapeHtml(status)}</span>`;
+        }
+
+        function renderTickets() {
+            const container = document.getElementById('tickets-container');
+            const empty = document.getElementById('no-tickets');
+            const tasks = filteredTasks();
+
+            if (!tasks.length) {
+                container.innerHTML = '';
+                empty.classList.remove('hidden');
+                return;
+            }
+            empty.classList.add('hidden');
+
+            container.innerHTML = tasks.map(t => {
+                const assignees = (t.assignees || []).map(a => a.mapped === false
+                    ? `<button class="underline decoration-dashed text-amber-700" onclick="nameAssignee('${escapeHtml(a.id)}')">Nommer</button>`
+                    : escapeHtml(a.name)
+                ).join(', ') || '—';
+                const j = t.jBucket
+                    ? `<span class="bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 text-[10px] font-bold px-1.5 py-0.5 rounded">${escapeHtml(t.jBucket)}</span>`
+                    : '';
+                const novaLink = t.novaId
+                    ? `<a href="https://nova.e-novate.fr/trader/edition-campagne?id=${encodeURIComponent(t.novaId)}" target="_blank" class="text-blue-600 hover:text-blue-800 text-xs font-medium">Nova</a>`
+                    : '';
+
+                return `
+                <div class="bg-white dark:bg-gray-800 rounded-lg shadow ticket-card kind-border-${escapeHtml(t.kind || 'other')} overflow-hidden text-sm">
+                    <div class="p-3">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center gap-2 flex-wrap mb-1">
+                                    ${kindBadge(t.kind)}
+                                    ${t.novaId ? `<span class="font-mono text-xs font-bold text-gray-700 dark:text-gray-200">[${escapeHtml(t.novaId)}]</span>` : ''}
+                                    ${j}
+                                    ${novaBadge(t.novaStatus, t.matched)}
+                                </div>
+                                <div class="font-medium text-gray-900 dark:text-white text-sm leading-snug">${escapeHtml(t.title)}</div>
+                            </div>
+                            <div class="flex items-center gap-2 flex-shrink-0">
+                                ${novaLink}
+                                <button type="button"
+                                    class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-2.5 py-1 rounded"
+                                    data-etag="${escapeHtml(t.etag || '')}"
+                                    onclick="moveToOkmel('${escapeHtml(t.id)}', this)">
+                                    → OKMEL
+                                </button>
+                            </div>
+                        </div>
+                        <div class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+                            <span>👤 ${assignees}</span>
+                            <span>📂 ${escapeHtml(COL_LABELS[t.bucketKey] || t.bucketName || '—')}</span>
+                            ${t.requester ? `<span>💼 ${escapeHtml(t.requester)}</span>` : ''}
+                            ${t.dueDateTime ? `<span>📅 ${new Date(t.dueDateTime).toLocaleDateString('fr-FR')}</span>` : ''}
+                        </div>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        function novaColClass(id) {
+            if (id === 'Live') return 'nova-live';
+            if (id === 'Programmé') return 'nova-prog';
+            if (id === 'Programmable') return 'nova-able';
+            return 'nova-unk';
         }
 
         function renderBoard() {
@@ -318,46 +476,42 @@
             wrap.innerHTML = cols.map(col => `
                 <div class="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm ${novaColClass(col.id)} flex flex-col min-h-[200px]">
                     <div class="px-3 py-2 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
-                        <h3 class="font-semibold text-gray-900 dark:text-white text-sm">${escapeHtml(col.name)}</h3>
+                        <h3 class="font-semibold text-sm">${escapeHtml(col.name)}</h3>
                         <span class="text-xs text-gray-500">${col.tasks.length}</span>
                     </div>
                     <div class="p-2 space-y-2 flex-1 max-h-[70vh] overflow-y-auto">
-                        ${col.tasks.length ? col.tasks.map(t => cardHtml(t)).join('') : '<p class="text-xs text-gray-400 p-2">Aucun ticket</p>'}
+                        ${col.tasks.length ? col.tasks.map(t => {
+                            const assignees = (t.assignees || []).map(a => a.mapped === false
+                                ? 'À nommer'
+                                : a.name
+                            ).join(', ');
+                            return `
+                            <div class="border border-gray-200 dark:border-gray-600 rounded-md p-2.5 bg-gray-50 dark:bg-gray-900/40">
+                                <div class="flex items-start justify-between gap-2">
+                                    <p class="text-sm leading-snug text-gray-900 dark:text-white">${escapeHtml(t.title)}</p>
+                                    ${kindBadge(t.kind)}
+                                </div>
+                                <div class="mt-1.5 text-[11px] text-gray-500 flex flex-wrap gap-2">
+                                    <span>${escapeHtml(assignees || '—')}</span>
+                                    <span>${escapeHtml(t.plannerColumn || '')}</span>
+                                    ${t.jBucket ? `<span class="text-amber-700 font-medium">${escapeHtml(t.jBucket)}</span>` : ''}
+                                </div>
+                                <button type="button"
+                                    class="mt-2 w-full text-xs font-semibold px-2 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white"
+                                    data-etag="${escapeHtml(t.etag || '')}"
+                                    onclick="moveToOkmel('${escapeHtml(t.id)}', this)">→ OKMEL</button>
+                            </div>`;
+                        }).join('') : '<p class="text-xs text-gray-400 p-2">Aucun ticket</p>'}
                     </div>
                 </div>
             `).join('');
-        }
-
-        function cardHtml(t) {
-            const assignees = (t.assignees || []).map(a => a.name).join(', ') || '—';
-            const j = t.jBucket ? `<span class="text-[10px] font-medium text-amber-700 dark:text-amber-300">${escapeHtml(t.jBucket)}</span>` : '';
-            return `
-            <div class="border border-gray-200 dark:border-gray-600 rounded-md p-2.5 bg-gray-50 dark:bg-gray-900/40" data-task-id="${escapeHtml(t.id)}">
-                <div class="flex items-start justify-between gap-2">
-                    <p class="text-sm text-gray-900 dark:text-white leading-snug">${escapeHtml(t.title)}</p>
-                    ${kindBadge(t.kind)}
-                </div>
-                <div class="mt-1.5 flex flex-wrap gap-x-2 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
-                    ${t.novaId ? `<span class="font-mono">#${escapeHtml(t.novaId)}</span>` : ''}
-                    <span>${escapeHtml(t.plannerColumn || '')}</span>
-                    <span>${escapeHtml(assignees)}</span>
-                    ${j}
-                </div>
-                <button
-                    type="button"
-                    class="mt-2 w-full text-xs font-semibold px-2 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
-                    onclick="moveToOkmel('${escapeHtml(t.id)}', this)"
-                    data-etag="${escapeHtml(t.etag || '')}"
-                >
-                    → OKMEL
-                </button>
-            </div>`;
         }
 
         async function moveToOkmel(taskId, btn) {
             if (!confirm('Déplacer ce ticket vers OKMEL ?')) return;
             const etag = btn.getAttribute('data-etag') || null;
             btn.disabled = true;
+            const prev = btn.textContent;
             btn.textContent = '…';
             try {
                 const res = await fetch(`/api/studio/tasks/${encodeURIComponent(taskId)}/okmel`, {
@@ -369,42 +523,126 @@
                 if (!res.ok || !data.success) {
                     alert((data.error || 'Échec') + (data.hint ? '\n' + data.hint : ''));
                     btn.disabled = false;
-                    btn.textContent = '→ OKMEL';
+                    btn.textContent = prev;
                     return;
                 }
-                const card = btn.closest('[data-task-id]');
-                if (card) card.remove();
                 boardData = null;
+                await loadDashboard();
+                if (mainTab === 'board') await loadBoard();
             } catch (e) {
                 alert(e.message || 'Erreur réseau');
                 btn.disabled = false;
-                btn.textContent = '→ OKMEL';
+                btn.textContent = prev;
+            }
+        }
+
+        function updateHeaderStats() {
+            const d = dashData?.dashboard;
+            if (!d) return;
+            const tasks = d.tasks || [];
+            const idN = tasks.filter(t => t.kind === 'id').length;
+            const pushN = tasks.filter(t => t.kind === 'push').length;
+            document.getElementById('stat-tickets').textContent = tasks.length;
+            document.getElementById('stat-id').textContent = idN;
+            document.getElementById('stat-push').textContent = pushN;
+            document.getElementById('main-count-all').textContent = tasks.length;
+            document.getElementById('main-count-idpush').textContent = idN + pushN;
+            document.getElementById('status-time').textContent = dashData.timestamp
+                ? new Date(dashData.timestamp).toLocaleTimeString('fr-FR')
+                : '';
+            const unmapped = d.unmappedAssignees || [];
+            document.getElementById('unmapped-banner').classList.toggle('hidden', unmapped.length === 0);
+        }
+
+        async function loadDashboard() {
+            document.getElementById('loading-state').classList.remove('hidden');
+            document.getElementById('error').classList.add('hidden');
+            document.getElementById('refresh-btn').disabled = true;
+            try {
+                const res = await fetch('/api/studio/dashboard');
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                    document.getElementById('error-message').textContent = data.error || `HTTP ${res.status}`;
+                    document.getElementById('error-hint').textContent = hintForCode(data.code);
+                    document.getElementById('error').classList.remove('hidden');
+                    return;
+                }
+                dashData = data;
+                document.getElementById('studio-wrapper').classList.remove('hidden');
+                updateHeaderStats();
+                renderPeopleCards();
+                if (mainTab !== 'board') renderTickets();
+            } catch (e) {
+                document.getElementById('error-message').textContent = e.message || 'Erreur réseau';
+                document.getElementById('error-hint').textContent = '';
+                document.getElementById('error').classList.remove('hidden');
+            } finally {
+                document.getElementById('loading-state').classList.add('hidden');
+                document.getElementById('refresh-btn').disabled = false;
             }
         }
 
         async function loadBoard() {
-            setLoading(true);
-            document.getElementById('status-bar').textContent = '';
+            document.getElementById('loading-state').classList.remove('hidden');
+            document.getElementById('refresh-btn').disabled = true;
             try {
                 const res = await fetch('/api/studio/planner');
                 const data = await res.json();
                 if (!res.ok || !data.success) {
-                    showError(data.error || `HTTP ${res.status}`, hintForCode(data.code));
+                    document.getElementById('error-message').textContent = data.error || `HTTP ${res.status}`;
+                    document.getElementById('error-hint').textContent = hintForCode(data.code);
+                    document.getElementById('error').classList.remove('hidden');
                     return;
                 }
                 boardData = data;
-                const n = (data.columns || []).reduce((s, c) => s + c.tasks.length, 0);
-                document.getElementById('status-bar').textContent =
-                    `${n} tickets · colonnes par statut Nova · ${new Date(data.timestamp).toLocaleString('fr-FR')}`;
                 renderBoard();
             } catch (e) {
-                showError(e.message || 'Erreur réseau', '');
+                document.getElementById('error-message').textContent = e.message || 'Erreur réseau';
+                document.getElementById('error').classList.remove('hidden');
             } finally {
-                setLoading(false);
+                document.getElementById('loading-state').classList.add('hidden');
+                document.getElementById('refresh-btn').disabled = false;
             }
         }
 
-        loadDashboard();
+        async function refreshAll() {
+            boardData = null;
+            await loadDashboard();
+            if (mainTab === 'board') await loadBoard();
+        }
+
+        async function bootstrap() {
+            try {
+                const res = await fetch('/api/me');
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                    window.location.href = '/login';
+                    return;
+                }
+                currentUser = data.user;
+                applyPermissionUi();
+                const start = firstAllowedTab();
+                if (!start) {
+                    document.getElementById('error-message').textContent = 'Aucun droit Studio sur ce compte.';
+                    document.getElementById('error').classList.remove('hidden');
+                    document.getElementById('loading-state').classList.add('hidden');
+                    return;
+                }
+                if (start === 'board') {
+                    switchMainTab('board');
+                    await loadBoard();
+                } else {
+                    switchMainTab(start);
+                    await loadDashboard();
+                }
+            } catch (e) {
+                document.getElementById('error-message').textContent = e.message || 'Erreur auth';
+                document.getElementById('error').classList.remove('hidden');
+                document.getElementById('loading-state').classList.add('hidden');
+            }
+        }
+
+        bootstrap();
     </script>
 </body>
 </html>

@@ -169,12 +169,16 @@ async function graphGetAll(path) {
     return items;
 }
 
+function assigneesFilePath() {
+    return path.join(__dirname, '..', 'config', 'studio-assignees.json');
+}
+
 function loadAssigneeMap() {
     if (assigneeMapCache) return assigneeMapCache;
     const map = {};
 
     try {
-        const filePath = path.join(__dirname, '..', 'config', 'studio-assignees.json');
+        const filePath = assigneesFilePath();
         if (fs.existsSync(filePath)) {
             const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
             for (const [k, v] of Object.entries(raw)) {
@@ -198,11 +202,55 @@ function loadAssigneeMap() {
     return map;
 }
 
+function isMappedAssignee(userId) {
+    if (!userId || userId === '_unassigned') return true;
+    return Boolean(loadAssigneeMap()[userId]);
+}
+
 function resolveAssigneeName(userId) {
-    if (!userId) return 'Non attribué';
+    if (!userId || userId === '_unassigned') return 'Non attribué';
     const map = loadAssigneeMap();
     if (map[userId]) return map[userId];
-    return userId.length > 12 ? `${userId.slice(0, 8)}…` : userId;
+    // Pas de GUID tronqué : on force un libellé actionnable
+    return 'À nommer';
+}
+
+/** Persiste un mapping userId → nom dans config/studio-assignees.json */
+function saveAssigneeName(userId, displayName) {
+    if (!userId || userId.startsWith('_')) {
+        const err = new Error('userId invalide');
+        err.code = 'INVALID_ASSIGNEE';
+        throw err;
+    }
+    const name = String(displayName || '').trim();
+    if (!name) {
+        const err = new Error('Nom requis');
+        err.code = 'INVALID_ASSIGNEE';
+        throw err;
+    }
+
+    let raw = {};
+    const filePath = assigneesFilePath();
+    try {
+        if (fs.existsSync(filePath)) {
+            raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        }
+    } catch (_) {
+        raw = {};
+    }
+    raw[userId] = name;
+    if (!raw._comment) {
+        raw._comment = 'Mappe les userId Graph Planner → nom affiché. Remplir les noms.';
+    }
+    fs.writeFileSync(filePath, `${JSON.stringify(raw, null, 2)}\n`, 'utf8');
+    assigneeMapCache = null;
+    return { id: userId, name };
+}
+
+/** Extrait le contact demandé dans le titre : "(Meg)", "(anto/meg)" */
+function extractRequester(title) {
+    const m = String(title || '').match(/\(([^)]+)\)\s*(?:x\d+)?\s*$/i);
+    return m ? m[1].trim() : null;
 }
 
 /** [PUSH] | [ID] (digits) | other */
@@ -285,12 +333,16 @@ function enrichTask(task, bucketName) {
         startDateTime: task.startDateTime || null,
         etag: task['@odata.etag'] || null,
         assigneeIds,
-        assignees: assigneeIds.map(id => ({
-            id,
-            name: resolveAssigneeName(id)
-        })),
+        assignees: assigneeIds.length
+            ? assigneeIds.map(id => ({
+                id,
+                name: resolveAssigneeName(id),
+                mapped: isMappedAssignee(id)
+            }))
+            : [{ id: '_unassigned', name: 'Non attribué', mapped: true }],
         kind,
         jBucket,
+        requester: extractRequester(task.title),
         novaId: extractNovaId(task.title)
     };
 }
@@ -431,7 +483,10 @@ module.exports = {
     computeJBucket,
     normalizeBucketKey,
     extractNovaId,
+    extractRequester,
     resolveAssigneeName,
+    isMappedAssignee,
     loadAssigneeMap,
+    saveAssigneeName,
     clearCaches
 };
