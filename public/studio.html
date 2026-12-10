@@ -38,12 +38,79 @@
         .badge-team3 { background-color: #3B82F6; }
         .badge-team4 { background-color: #F59E0B; }
         .badge-team5 { background-color: #EC4899; }
-        .kind-id { background: #dbeafe; color: #1e40af; }
-        .kind-push { background: #fce7f3; color: #9d174d; }
-        .kind-other { background: #f3f4f6; color: #374151; }
-        .dark .kind-id { background: rgba(30,64,175,.35); color: #93c5fd; }
-        .dark .kind-push { background: rgba(157,23,77,.35); color: #f9a8d4; }
-        .dark .kind-other { background: rgba(55,65,81,.6); color: #d1d5db; }
+        .kind-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.3rem;
+            padding: 0.15rem 0.5rem 0.15rem 0.35rem;
+            border-radius: 999px;
+            font-size: 10px;
+            font-weight: 650;
+            letter-spacing: 0.02em;
+            line-height: 1.2;
+            border: 1px solid transparent;
+            white-space: nowrap;
+        }
+        .kind-chip::before {
+            content: '';
+            width: 6px;
+            height: 6px;
+            border-radius: 999px;
+            flex-shrink: 0;
+        }
+        .kind-id {
+            background: linear-gradient(135deg, #eff6ff, #dbeafe);
+            color: #1d4ed8;
+            border-color: #bfdbfe;
+        }
+        .kind-id::before { background: #2563eb; }
+        .kind-push {
+            background: linear-gradient(135deg, #fdf2f8, #fce7f3);
+            color: #be185d;
+            border-color: #fbcfe8;
+        }
+        .kind-push::before { background: #db2777; }
+        .kind-other {
+            background: linear-gradient(135deg, #f9fafb, #f3f4f6);
+            color: #4b5563;
+            border-color: #e5e7eb;
+        }
+        .kind-other::before { background: #9ca3af; }
+        .dark .kind-id {
+            background: linear-gradient(135deg, rgba(30,64,175,.28), rgba(37,99,235,.18));
+            color: #93c5fd;
+            border-color: rgba(147,197,253,.25);
+        }
+        .dark .kind-push {
+            background: linear-gradient(135deg, rgba(157,23,77,.28), rgba(219,39,119,.16));
+            color: #f9a8d4;
+            border-color: rgba(249,168,212,.25);
+        }
+        .dark .kind-other {
+            background: linear-gradient(135deg, rgba(55,65,81,.55), rgba(75,85,99,.35));
+            color: #d1d5db;
+            border-color: rgba(209,213,219,.2);
+        }
+        .board-task-card {
+            border-radius: 0.65rem;
+            border: 1px solid #e5e7eb;
+            background: #fff;
+            box-shadow: 0 1px 0 rgba(15,23,42,.03);
+            transition: border-color .15s, box-shadow .15s, background .15s;
+        }
+        .dark .board-task-card {
+            background: rgba(17,24,39,.55);
+            border-color: #374151;
+        }
+        .board-task-card:hover {
+            border-color: #cbd5e1;
+            box-shadow: 0 4px 12px rgba(15,23,42,.06);
+        }
+        .board-okmel-btn {
+            background: linear-gradient(180deg, #10b981, #059669);
+            box-shadow: 0 1px 0 rgba(4,120,87,.35);
+        }
+        .board-okmel-btn:hover { filter: brightness(1.05); }
         .ticket-card { border-left: 4px solid #3B82F6; }
         .ticket-card.kind-border-id { border-left-color: #2563eb; }
         .ticket-card.kind-border-push { border-left-color: #db2777; }
@@ -87,7 +154,7 @@
                             <span id="stat-tickets">0</span> tickets
                         </div>
                         <div class="bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-400 px-3 py-1 rounded-full font-semibold">
-                            <span id="stat-id">0</span> Ticket Nova
+                            <span id="stat-id">0</span> Nova
                         </div>
                         <div class="bg-pink-100 dark:bg-pink-900/30 text-pink-700 dark:text-pink-400 px-3 py-1 rounded-full font-semibold">
                             <span id="stat-push">0</span> Push
@@ -137,7 +204,7 @@
                     </button>
                     <button onclick="switchMainTab('idpush')" id="main-tab-idpush"
                         class="px-6 py-3 font-semibold studio-tab-active transition">
-                        Ticket Nova &amp; Push <span id="main-count-idpush" class="ml-1 bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400 px-2 py-0.5 rounded-full text-sm">0</span>
+                        Nova &amp; Push <span id="main-count-idpush" class="ml-1 bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400 px-2 py-0.5 rounded-full text-sm">0</span>
                     </button>
                     <button onclick="switchMainTab('board')" id="main-tab-board"
                         class="px-6 py-3 font-semibold studio-tab-inactive hover:text-gray-700 dark:hover:text-gray-300 transition">
@@ -234,7 +301,7 @@
             { border: 'border-t-amber-500', badge: 'bg-amber-500' },
             { border: 'border-t-pink-500', badge: 'bg-pink-500' }
         ];
-        const KIND_LABELS = { id: 'Ticket Nova', push: 'Push', other: 'Autres' };
+        const KIND_LABELS = { id: 'Nova', push: 'Push', other: 'Autre' };
         /** Colonnes comptées pour badges ID/Push/Autres (Attente exclue). */
         const WORKLOAD_COLS = ['demandes', 'en_cours', 'modifications'];
 
@@ -438,10 +505,10 @@
                             <div class="text-[11px] text-gray-500">Attente</div>
                         </div>
                     </div>
-                    <div class="mt-3 flex flex-wrap gap-1 text-[10px]">
-                        <span class="kind-id px-1.5 py-0.5 rounded font-medium">Ticket Nova ${idN}</span>
-                        <span class="kind-push px-1.5 py-0.5 rounded font-medium">Push ${pushN}</span>
-                        ${kinds.includes('other') ? `<span class="kind-other px-1.5 py-0.5 rounded font-medium">Autres ${otherN}</span>` : ''}
+                    <div class="mt-3 flex flex-wrap gap-1.5">
+                        <span class="kind-chip kind-id">Nova ${idN}</span>
+                        <span class="kind-chip kind-push">Push ${pushN}</span>
+                        ${kinds.includes('other') ? `<span class="kind-chip kind-other">Autre ${otherN}</span>` : ''}
                     </div>
                 </div>`;
             }).join('') || '<p class="text-sm text-gray-500 col-span-full">Aucune personne sur les colonnes suivies.</p>';
@@ -536,7 +603,7 @@
 
         function kindBadge(kind) {
             const cls = kind === 'id' ? 'kind-id' : kind === 'push' ? 'kind-push' : 'kind-other';
-            return `<span class="inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold ${cls}">${KIND_LABELS[kind] || kind}</span>`;
+            return `<span class="kind-chip ${cls}">${KIND_LABELS[kind] || kind}</span>`;
         }
 
         function novaBadge(status, matched) {
@@ -748,6 +815,8 @@
                         <div class="flex flex-wrap gap-1.5">
                             <button type="button" class="text-[10px] px-2 py-1 rounded bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600"
                                 onclick="selectColumnTasks('${escapeHtml(col.id)}', true)">Tout sélectionner${colSelCount ? ` (${colSelCount})` : ''}</button>
+                            <button type="button" class="text-[10px] px-2 py-1 rounded bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600"
+                                onclick="selectColumnTasks('${escapeHtml(col.id)}', false)" ${colSelCount ? '' : 'disabled'}>Tout désélectionner</button>
                             <button type="button" class="text-[10px] font-semibold px-2 py-1 rounded bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40"
                                 ${tasks.length ? '' : 'disabled'}
                                 onclick="moveColumnToOkmel('${escapeHtml(col.id)}')">Colonne → OKMEL</button>
@@ -763,25 +832,25 @@
                             const excluded = Boolean(t.autoExcluded);
                             return `
                             <div data-board-card data-task-id="${escapeHtml(t.id)}"
-                                class="border border-gray-200 dark:border-gray-600 rounded-md p-2.5 bg-gray-50 dark:bg-gray-900/40 ${selected ? 'board-card-selected' : ''} ${excluded ? 'board-card-excluded' : ''}">
+                                class="board-task-card p-2.5 ${selected ? 'board-card-selected' : ''} ${excluded ? 'board-card-excluded' : ''}">
                                 <div class="flex items-start gap-2">
-                                    <input type="checkbox" class="board-task-check mt-1" ${selected ? 'checked' : ''}
+                                    <input type="checkbox" class="board-task-check mt-1 accent-emerald-600" ${selected ? 'checked' : ''}
                                         onchange="toggleBoardTask('${escapeHtml(t.id)}', this.checked, this.closest('[data-board-card]'))">
                                     <div class="min-w-0 flex-1">
-                                        <div class="flex items-start justify-between gap-2">
-                                            <p class="text-sm leading-snug text-gray-900 dark:text-white">${escapeHtml(t.title)}</p>
+                                        <div class="flex items-start justify-between gap-2 mb-1">
                                             ${kindBadge(t.kind)}
+                                            ${excluded ? '<span class="kind-chip" style="background:#fff1f2;color:#e11d48;border-color:#fecdd3">Exclue</span>' : ''}
                                         </div>
-                                        <div class="mt-1.5 text-[11px] text-gray-500 flex flex-wrap gap-2">
+                                        <p class="text-[13px] leading-snug font-medium text-gray-900 dark:text-white">${escapeHtml(t.title)}</p>
+                                        <div class="mt-1.5 text-[11px] text-gray-500 dark:text-gray-400 flex flex-wrap gap-x-2 gap-y-0.5">
                                             <span>${escapeHtml(assignees || '—')}</span>
-                                            <span>${escapeHtml(t.plannerColumn || '')}</span>
-                                            ${t.jBucket ? `<span class="text-amber-700 font-medium">${escapeHtml(t.jBucket)}</span>` : ''}
-                                            ${excluded ? '<span class="text-rose-600 font-semibold">EXCLUE AUTO</span>' : ''}
+                                            ${t.plannerColumn ? `<span class="text-gray-400">· ${escapeHtml(t.plannerColumn)}</span>` : ''}
+                                            ${t.jBucket ? `<span class="text-amber-600 font-semibold">${escapeHtml(t.jBucket)}</span>` : ''}
                                         </div>
                                         <button type="button"
-                                            class="mt-2 w-full text-xs font-semibold px-2 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white"
+                                            class="board-okmel-btn mt-2.5 w-full text-[11px] font-semibold px-2 py-1.5 rounded-md text-white"
                                             data-etag="${escapeHtml(t.etag || '')}"
-                                            onclick="moveToOkmel('${escapeHtml(t.id)}', this)">→ OKMEL</button>
+                                            onclick="moveToOkmel('${escapeHtml(t.id)}', this)">OKMEL</button>
                                     </div>
                                 </div>
                             </div>`;
