@@ -305,6 +305,8 @@
         /** Colonnes comptées pour badges ID/Push/Autres (Attente exclue). */
         const WORKLOAD_COLS = ['demandes', 'en_cours', 'modifications'];
 
+        const FILTERS_STORAGE_KEY = 'studio.ticketFilters';
+
         let dashData = null;
         let boardData = null;
         let mainTab = 'idpush';
@@ -315,6 +317,28 @@
         let searchTimer = null;
         let boardSelection = new Set();
         let autoRulesLoaded = false;
+
+        function filtersStorageKey() {
+            const uid = currentUser?.id ?? currentUser?.username ?? 'anon';
+            return `${FILTERS_STORAGE_KEY}.${uid}`;
+        }
+
+        function loadTicketFilters() {
+            try {
+                const raw = localStorage.getItem(filtersStorageKey());
+                if (!raw) return;
+                const arr = JSON.parse(raw);
+                if (!Array.isArray(arr)) return;
+                const next = arr.filter(k => FOCUS_COLS.includes(k));
+                if (next.length) ticketFilters = new Set(next);
+            } catch (_) { /* ignore */ }
+        }
+
+        function saveTicketFilters() {
+            try {
+                localStorage.setItem(filtersStorageKey(), JSON.stringify([...ticketFilters]));
+            } catch (_) { /* ignore */ }
+        }
 
         function perms() {
             return currentUser?.permissions || {};
@@ -432,6 +456,7 @@
                 }
             }
             syncTicketFilterButtons();
+            saveTicketFilters();
             renderTickets();
         }
 
@@ -1106,6 +1131,8 @@
                 }
                 currentUser = data.user;
                 applyPermissionUi();
+                loadTicketFilters();
+                syncTicketFilterButtons();
                 const start = firstAllowedTab();
                 if (!start) {
                     document.getElementById('error-message').textContent = 'Aucun droit Studio sur ce compte.';
