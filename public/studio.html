@@ -75,7 +75,7 @@
                     <a href="/dashboard.html" class="text-gray-500 hover:text-gray-800 dark:hover:text-white" title="Retour dashboard">←</a>
                     <div>
                         <h1 class="text-xl font-bold text-gray-900 dark:text-white">🎨 Studio Planner</h1>
-                        <p class="text-sm text-gray-500 dark:text-gray-400">Demandes · Attente · En cours · Modifs</p>
+                        <p class="text-sm text-gray-500 dark:text-gray-400">Demandes · En cours · Modifs · Attente</p>
                     </div>
                 </div>
                 <div class="flex items-center gap-3 flex-wrap">
@@ -126,19 +126,32 @@
 
         <!-- Onglets sticky — même pattern que le dashboard ops -->
         <div id="studio-tabs" class="sticky top-[3.75rem] z-40 -mx-4 px-4 bg-gray-100 dark:bg-gray-900 border-b border-gray-200 dark:border-gray-700">
-            <div class="flex gap-2">
-                <button onclick="switchMainTab('all')" id="main-tab-all"
-                    class="px-6 py-3 font-semibold studio-tab-active transition">
-                    Toutes <span id="main-count-all" class="ml-1 bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 px-2 py-0.5 rounded-full text-sm">0</span>
-                </button>
-                <button onclick="switchMainTab('idpush')" id="main-tab-idpush"
-                    class="px-6 py-3 font-semibold studio-tab-inactive hover:text-gray-700 dark:hover:text-gray-300 transition">
-                    [ID] &amp; [PUSH] <span id="main-count-idpush" class="ml-1 bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400 px-2 py-0.5 rounded-full text-sm">0</span>
-                </button>
-                <button onclick="switchMainTab('board')" id="main-tab-board"
-                    class="px-6 py-3 font-semibold studio-tab-inactive hover:text-gray-700 dark:hover:text-gray-300 transition">
-                    Board Nova
-                </button>
+            <div class="flex items-center gap-3 flex-wrap">
+                <div class="flex gap-2 min-w-0">
+                    <button onclick="switchMainTab('all')" id="main-tab-all"
+                        class="px-6 py-3 font-semibold studio-tab-active transition">
+                        Toutes <span id="main-count-all" class="ml-1 bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 px-2 py-0.5 rounded-full text-sm">0</span>
+                    </button>
+                    <button onclick="switchMainTab('idpush')" id="main-tab-idpush"
+                        class="px-6 py-3 font-semibold studio-tab-inactive hover:text-gray-700 dark:hover:text-gray-300 transition">
+                        [ID] &amp; [PUSH] <span id="main-count-idpush" class="ml-1 bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400 px-2 py-0.5 rounded-full text-sm">0</span>
+                    </button>
+                    <button onclick="switchMainTab('board')" id="main-tab-board"
+                        class="px-6 py-3 font-semibold studio-tab-inactive hover:text-gray-700 dark:hover:text-gray-300 transition">
+                        Board Nova
+                    </button>
+                </div>
+                <div class="relative ml-auto w-full sm:w-72 mb-2 sm:mb-0">
+                    <input
+                        id="studio-search"
+                        type="search"
+                        placeholder="Rechercher titre, ID, assigné…"
+                        autocomplete="off"
+                        oninput="onStudioSearch()"
+                        class="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-white placeholder-gray-400 focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    >
+                    <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none">⌕</span>
+                </div>
             </div>
         </div>
 
@@ -150,9 +163,9 @@
                     <div class="flex gap-2 flex-wrap">
                         <button onclick="setTicketFilter('all')" id="tf-all" class="px-3 py-1 rounded-lg bg-blue-600 text-white text-xs font-medium">Toutes colonnes</button>
                         <button onclick="setTicketFilter('demandes')" id="tf-demandes" class="px-3 py-1 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-medium">Demandes</button>
-                        <button onclick="setTicketFilter('attente')" id="tf-attente" class="px-3 py-1 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-medium">Attente</button>
                         <button onclick="setTicketFilter('en_cours')" id="tf-en_cours" class="px-3 py-1 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-medium">En cours</button>
                         <button onclick="setTicketFilter('modifications')" id="tf-modifications" class="px-3 py-1 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-medium">Modifs</button>
+                        <button onclick="setTicketFilter('attente')" id="tf-attente" class="px-3 py-1 rounded-lg bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 text-xs font-medium">Attente</button>
                     </div>
                 </div>
                 <div class="studio-panel-scroll pr-1">
@@ -179,7 +192,7 @@
             en_cours: 'En cours',
             modifications: 'Modifs'
         };
-        const FOCUS_COLS = ['demandes', 'attente', 'en_cours', 'modifications'];
+        const FOCUS_COLS = ['demandes', 'en_cours', 'modifications', 'attente'];
         const TEAM_STYLES = [
             { border: 'border-t-violet-500', badge: 'bg-violet-500' },
             { border: 'border-t-emerald-500', badge: 'bg-emerald-500' },
@@ -195,6 +208,8 @@
         let ticketFilter = 'all';
         let selectedPersonId = null;
         let currentUser = null;
+        let searchQuery = '';
+        let searchTimer = null;
 
         function perms() {
             return currentUser?.permissions || {};
@@ -246,11 +261,16 @@
         }
 
         function jSummary(block, kinds) {
-            if (!block) return 'J0 0 · J1 0 · J2 0';
-            return ['j0', 'j1', 'j2'].map(j => {
-                const n = kinds.reduce((s, k) => s + (block[j]?.[k] || 0), 0);
-                return `${j.toUpperCase()} ${n}`;
-            }).join(' · ');
+            if (!block) return 'Retard 0 · J0 0 · J1 0 · J2 0';
+            const sum = (key) => kinds.reduce((s, k) => s + (block[key]?.[k] || 0), 0);
+            const overdue = sum('overdue');
+            const parts = [
+                `<span class="${overdue ? 'text-red-600 dark:text-red-400 font-semibold' : ''}">Retard ${overdue}</span>`,
+                `J0 ${sum('j0')}`,
+                `J1 ${sum('j1')}`,
+                `J2 ${sum('j2')}`
+            ];
+            return parts.join(' · ');
         }
 
         function activeKinds() {
@@ -318,11 +338,13 @@
                     ? (p.id.length > 12 ? p.id.slice(0, 8) + '…' : p.id)
                     : '—';
                 const selected = selectedPersonId === p.id ? 'ring-2 ring-blue-500' : '';
-                const dimmed = mainTab === 'idpush' && total === 0 ? 'opacity-40' : '';
+                const dimmed = (mainTab === 'idpush' && total === 0) ? 'opacity-40' : '';
+                const nameHay = `${p.name || ''} ${p.id || ''}`.toLowerCase();
+                const searchHide = searchQuery && !nameHay.includes(searchQuery) ? 'hidden' : '';
 
                 return `
                 <div onclick="selectPerson('${escapeHtml(p.id)}')"
-                     class="bg-white dark:bg-gray-800 rounded-xl shadow p-3 border-t-4 ${style.border} cursor-pointer hover:shadow-md transition ${selected} ${dimmed}">
+                     class="bg-white dark:bg-gray-800 rounded-xl shadow p-3 border-t-4 ${style.border} cursor-pointer hover:shadow-md transition ${selected} ${dimmed} ${searchHide}">
                     <div class="flex items-start justify-between mb-3 gap-2">
                         <div class="min-w-0 flex-1">
                             <div class="flex items-center gap-2">
@@ -345,11 +367,6 @@
                             <div class="text-[11px] text-gray-500">Demandes</div>
                         </div>
                         <div class="text-center p-2.5 bg-gray-50 dark:bg-gray-700 rounded-lg">
-                            <div class="text-xl font-bold ${attente ? 'text-amber-600' : 'text-gray-400'}">${attente}</div>
-                            <div class="text-[11px] text-gray-500">Attente</div>
-                            <div class="text-[10px] text-amber-700 dark:text-amber-300 mt-0.5">${jSummary(p.columns.attente, kinds)}</div>
-                        </div>
-                        <div class="text-center p-2.5 bg-gray-50 dark:bg-gray-700 rounded-lg">
                             <div class="text-xl font-bold ${enCours ? 'text-blue-600' : 'text-gray-400'}">${enCours}</div>
                             <div class="text-[11px] text-gray-500">En cours</div>
                             <div class="text-[10px] text-amber-700 dark:text-amber-300 mt-0.5">${jSummary(p.columns.en_cours, kinds)}</div>
@@ -357,6 +374,11 @@
                         <div class="text-center p-2.5 bg-gray-50 dark:bg-gray-700 rounded-lg">
                             <div class="text-xl font-bold ${modifs ? 'text-red-600' : 'text-gray-400'}">${modifs}</div>
                             <div class="text-[11px] text-gray-500">Modifs</div>
+                        </div>
+                        <div class="text-center p-2.5 bg-gray-50 dark:bg-gray-700 rounded-lg">
+                            <div class="text-xl font-bold ${attente ? 'text-amber-600' : 'text-gray-400'}">${attente}</div>
+                            <div class="text-[11px] text-gray-500">Attente</div>
+                            <div class="text-[10px] text-amber-700 dark:text-amber-300 mt-0.5">${jSummary(p.columns.attente, kinds)}</div>
                         </div>
                     </div>
                     <div class="mt-3 flex flex-wrap gap-1 text-[10px]">
@@ -402,6 +424,33 @@
             }
         }
 
+        function onStudioSearch() {
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(() => {
+                searchQuery = (document.getElementById('studio-search')?.value || '').trim().toLowerCase();
+                renderPeopleCards();
+                if (mainTab === 'board') renderBoard();
+                else renderTickets();
+            }, 120);
+        }
+
+        function taskMatchesSearch(t, q) {
+            if (!q) return true;
+            const hay = [
+                t.title,
+                t.novaId,
+                t.bucketName,
+                t.plannerColumn,
+                t.requester,
+                t.jBucket,
+                t.novaStatus,
+                t.kind,
+                ...(t.assignees || []).map(a => `${a.name || ''} ${a.id || ''}`),
+                ...(t.assigneeIds || [])
+            ].join(' ').toLowerCase();
+            return hay.includes(q);
+        }
+
         function filteredTasks() {
             let tasks = dashData?.dashboard?.tasks || [];
             if (mainTab === 'idpush') {
@@ -415,6 +464,9 @@
                     (t.assignees || []).some(a => a.id === selectedPersonId) ||
                     (t.assigneeIds || []).includes(selectedPersonId)
                 );
+            }
+            if (searchQuery) {
+                tasks = tasks.filter(t => taskMatchesSearch(t, searchQuery));
             }
             return tasks;
         }
@@ -507,16 +559,18 @@
         function renderBoard() {
             const wrap = document.getElementById('nova-board');
             const cols = boardData?.columns || [];
-            wrap.innerHTML = cols.map(col => `
+            wrap.innerHTML = cols.map(col => {
+                const tasks = (col.tasks || []).filter(t => taskMatchesSearch(t, searchQuery));
+                return `
                 <div class="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm ${novaColClass(col.id)} flex flex-col min-h-[200px]">
                     <div class="px-3 py-2 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
                         <h3 class="font-semibold text-sm">${escapeHtml(col.name)}</h3>
-                        <span class="text-xs text-gray-500">${col.tasks.length}</span>
+                        <span class="text-xs text-gray-500">${tasks.length}</span>
                     </div>
                     <div class="p-2 space-y-2 flex-1 max-h-[70vh] overflow-y-auto">
-                        ${col.tasks.length ? col.tasks.map(t => {
+                        ${tasks.length ? tasks.map(t => {
                             const assignees = (t.assignees || []).map(a => a.mapped === false
-                                ? 'À nommer'
+                                ? 'Sans nom'
                                 : a.name
                             ).join(', ');
                             return `
@@ -537,8 +591,8 @@
                             </div>`;
                         }).join('') : '<p class="text-xs text-gray-400 p-2">Aucun ticket</p>'}
                     </div>
-                </div>
-            `).join('');
+                </div>`;
+            }).join('');
         }
 
         async function moveToOkmel(taskId, btn) {

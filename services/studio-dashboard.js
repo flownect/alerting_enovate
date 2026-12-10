@@ -52,8 +52,10 @@ CREATE TABLE IF NOT EXISTS studio_metrics_history (
     j0 INT NOT NULL DEFAULT 0,
     j1 INT NOT NULL DEFAULT 0,
     j2 INT NOT NULL DEFAULT 0,
+    overdue INT NOT NULL DEFAULT 0,
     payload JSONB DEFAULT '{}'
 );
+ALTER TABLE studio_metrics_history ADD COLUMN IF NOT EXISTS overdue INT NOT NULL DEFAULT 0;
 CREATE TABLE IF NOT EXISTS studio_assignees (
     user_id VARCHAR(128) PRIMARY KEY,
     display_name VARCHAR(255) NOT NULL,
@@ -76,7 +78,8 @@ function emptyColumnBlock() {
         total: emptyKindCounts(),
         j0: emptyKindCounts(),
         j1: emptyKindCounts(),
-        j2: emptyKindCounts()
+        j2: emptyKindCounts(),
+        overdue: emptyKindCounts()
     };
 }
 
@@ -94,6 +97,10 @@ function bump(block, kind, jBucket) {
         const jKey = jBucket.toLowerCase();
         block[jKey][k] += 1;
         block[jKey].total += 1;
+    } else if (jBucket && /^J-\d+$/.test(jBucket)) {
+        // Échéance dépassée (J-1, J-2, …)
+        block.overdue[k] += 1;
+        block.overdue.total += 1;
     }
 }
 
@@ -361,7 +368,8 @@ class StudioDashboard {
                         total: block.total[kind] || 0,
                         j0: block.j0[kind] || 0,
                         j1: block.j1[kind] || 0,
-                        j2: block.j2[kind] || 0
+                        j2: block.j2[kind] || 0,
+                        overdue: block.overdue[kind] || 0
                     });
                 }
             }
@@ -374,7 +382,8 @@ class StudioDashboard {
                         const j0 = block.j0[kind] || 0;
                         const j1 = block.j1[kind] || 0;
                         const j2 = block.j2[kind] || 0;
-                        if (total === 0 && j0 === 0 && j1 === 0 && j2 === 0) continue;
+                        const overdue = block.overdue[kind] || 0;
+                        if (total === 0 && j0 === 0 && j1 === 0 && j2 === 0 && overdue === 0) continue;
                         metricRows.push({
                             scope: 'person',
                             person_key: person.id,
@@ -384,7 +393,8 @@ class StudioDashboard {
                             total,
                             j0,
                             j1,
-                            j2
+                            j2,
+                            overdue
                         });
                     }
                 }
@@ -394,8 +404,8 @@ class StudioDashboard {
                 await this.client.query(
                     `INSERT INTO studio_metrics_history (
                         snapshot_at, scope, person_key, person_name,
-                        column_key, kind, total, j0, j1, j2
-                    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+                        column_key, kind, total, j0, j1, j2, overdue
+                    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
                     [
                         snapshotAt,
                         row.scope,
@@ -406,7 +416,8 @@ class StudioDashboard {
                         row.total,
                         row.j0,
                         row.j1,
-                        row.j2
+                        row.j2,
+                        row.overdue || 0
                     ]
                 );
             }
