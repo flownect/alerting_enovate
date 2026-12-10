@@ -470,7 +470,7 @@
 
         function renderPeopleCards() {
             const wrap = document.getElementById('people-cards');
-            const people = dashData?.dashboard?.people || [];
+            const people = (dashData?.dashboard?.people || []).filter(p => p.id !== '_unassigned');
             const kinds = activeKinds();
 
             wrap.innerHTML = people.map((p, idx) => {
