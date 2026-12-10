@@ -358,7 +358,8 @@ function enrichTask(task, bucketName) {
         kind,
         jBucket,
         requester: extractRequester(task.title),
-        novaId: extractNovaId(task.title)
+        novaId: extractNovaId(task.title),
+        appliedCategories: task.appliedCategories || {}
     };
 }
 
@@ -474,6 +475,52 @@ async function moveTaskToOkmel(taskId, etag) {
     };
 }
 
+/**
+ * Applique / retire une catégorie (étiquette) Planner sur une tâche.
+ */
+async function applyTaskCategory(taskId, categoryKey, enabled = true, etag = null) {
+    assertConfigured();
+    // Toujours recharger pour fusionner les catégories existantes + etag frais
+    const current = await getTask(taskId);
+    const matchEtag = current['@odata.etag'];
+    const cats = { ...(current.appliedCategories || {}) };
+    if (enabled) cats[categoryKey] = true;
+    else delete cats[categoryKey];
+
+    const updated = await graphPatch(
+        `/planner/tasks/${encodeURIComponent(taskId)}`,
+        { appliedCategories: cats },
+        matchEtag
+    );
+    return {
+        taskId,
+        etag: updated['@odata.etag'] || null,
+        appliedCategories: updated.appliedCategories || cats
+    };
+}
+
+/** Nomme category24 = EXCLUE AUTO sur le plan (best-effort). */
+async function ensureExclusionCategoryLabel(label = 'EXCLUE AUTO', categoryKey = 'category24') {
+    assertConfigured();
+    const cfg = getConfig();
+    try {
+        const details = await graphGet(
+            `/planner/plans/${encodeURIComponent(cfg.planId)}/details`
+        );
+        const desc = { ...(details.categoryDescriptions || {}) };
+        if (desc[categoryKey] === label) return { updated: false };
+        desc[categoryKey] = label;
+        await graphPatch(
+            `/planner/plans/${encodeURIComponent(cfg.planId)}/details`,
+            { categoryDescriptions: desc },
+            details['@odata.etag']
+        );
+        return { updated: true };
+    } catch (e) {
+        return { updated: false, error: e.message };
+    }
+}
+
 function isConfigured() {
     return getConfig().missing.length === 0;
 }
@@ -494,6 +541,8 @@ module.exports = {
     getBoard,
     findBucketByKey,
     moveTaskToOkmel,
+    applyTaskCategory,
+    ensureExclusionCategoryLabel,
     classifyTaskKind,
     computeJBucket,
     normalizeBucketKey,

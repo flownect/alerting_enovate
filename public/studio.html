@@ -51,7 +51,10 @@
         .nova-live { border-top: 3px solid #16a34a; }
         .nova-prog { border-top: 3px solid #2563eb; }
         .nova-able { border-top: 3px solid #059669; }
+        .nova-prep { border-top: 3px solid #d97706; }
         .nova-unk { border-top: 3px solid #9ca3af; }
+        .board-card-selected { outline: 2px solid #059669; outline-offset: 1px; background: rgba(16,185,129,.08); }
+        .board-card-excluded { opacity: .85; border-style: dashed; }
         .studio-tab-active {
             color: #2563eb;
             border-bottom: 2px solid #2563eb;
@@ -84,10 +87,10 @@
                             <span id="stat-tickets">0</span> tickets
                         </div>
                         <div class="bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-400 px-3 py-1 rounded-full font-semibold">
-                            <span id="stat-id">0</span> [ID]
+                            <span id="stat-id">0</span> Ticket Nova
                         </div>
                         <div class="bg-pink-100 dark:bg-pink-900/30 text-pink-700 dark:text-pink-400 px-3 py-1 rounded-full font-semibold">
-                            <span id="stat-push">0</span> [PUSH]
+                            <span id="stat-push">0</span> Push
                         </div>
                     </div>
                     <span id="status-time" class="text-xs text-gray-400"></span>
@@ -134,7 +137,7 @@
                     </button>
                     <button onclick="switchMainTab('idpush')" id="main-tab-idpush"
                         class="px-6 py-3 font-semibold studio-tab-active transition">
-                        [ID] &amp; [PUSH] <span id="main-count-idpush" class="ml-1 bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400 px-2 py-0.5 rounded-full text-sm">0</span>
+                        Ticket Nova &amp; Push <span id="main-count-idpush" class="ml-1 bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400 px-2 py-0.5 rounded-full text-sm">0</span>
                     </button>
                     <button onclick="switchMainTab('board')" id="main-tab-board"
                         class="px-6 py-3 font-semibold studio-tab-inactive hover:text-gray-700 dark:hover:text-gray-300 transition">
@@ -178,8 +181,39 @@
             </section>
 
             <section id="section-board" class="hidden">
+                <div class="mb-3 flex flex-wrap items-center gap-2 justify-between">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" id="board-move-selection" onclick="moveSelectionToOkmel()" disabled
+                            class="text-xs font-semibold px-3 py-1.5 rounded bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed">
+                            → OKMEL sélection (<span id="board-sel-count">0</span>)
+                        </button>
+                        <button type="button" onclick="clearBoardSelection()"
+                            class="text-xs px-3 py-1.5 rounded bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300">
+                            Tout désélectionner
+                        </button>
+                        <span class="text-[11px] text-gray-500">Coche les tickets ou utilise « Colonne → OKMEL »</span>
+                    </div>
+                    <button type="button" onclick="toggleAutoRulesPanel()"
+                        class="text-xs font-medium px-3 py-1.5 rounded border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-800">
+                        Règles auto
+                    </button>
+                </div>
+                <div id="auto-rules-panel" class="hidden mb-3 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-3 text-sm">
+                    <div class="flex flex-wrap items-start justify-between gap-2 mb-2">
+                        <div>
+                            <p class="font-semibold text-gray-800 dark:text-white">Automation Nova → OKMEL</p>
+                            <p class="text-[11px] text-gray-500">Tourne 3×/jour (8h, 13h, 18h Paris). Tickets revenus d’OKMEL = exclus (étiquette EXCLUE AUTO).</p>
+                        </div>
+                        <button type="button" onclick="runAutomationNow()"
+                            class="text-xs font-semibold px-3 py-1.5 rounded bg-blue-600 text-white hover:bg-blue-700">
+                            Lancer maintenant
+                        </button>
+                    </div>
+                    <div id="auto-rules-list" class="space-y-2"></div>
+                    <p id="auto-rules-meta" class="mt-2 text-[11px] text-gray-400"></p>
+                </div>
                 <div class="studio-panel-scroll pr-1">
-                    <div id="nova-board" class="grid lg:grid-cols-4 md:grid-cols-2 gap-4"></div>
+                    <div id="nova-board" class="grid xl:grid-cols-5 lg:grid-cols-3 md:grid-cols-2 gap-4"></div>
                 </div>
             </section>
         </div>
@@ -200,7 +234,9 @@
             { border: 'border-t-amber-500', badge: 'bg-amber-500' },
             { border: 'border-t-pink-500', badge: 'bg-pink-500' }
         ];
-        const KIND_LABELS = { id: '[ID]', push: '[PUSH]', other: 'Autres' };
+        const KIND_LABELS = { id: 'Ticket Nova', push: 'Push', other: 'Autres' };
+        /** Colonnes comptées pour badges ID/Push/Autres (Attente exclue). */
+        const WORKLOAD_COLS = ['demandes', 'en_cours', 'modifications'];
 
         let dashData = null;
         let boardData = null;
@@ -210,6 +246,8 @@
         let currentUser = null;
         let searchQuery = '';
         let searchTimer = null;
+        let boardSelection = new Set();
+        let autoRulesLoaded = false;
 
         function perms() {
             return currentUser?.permissions || {};
@@ -349,13 +387,17 @@
                 const attente = colCount(p.columns.attente, kinds);
                 const enCours = colCount(p.columns.en_cours, kinds);
                 const modifs = colCount(p.columns.modifications, kinds);
-                const total = demandes + attente + enCours + modifs;
+                // Badge total + Nova/Push/Autres : Demandes + En cours + Modifs uniquement
+                const counted = demandes + enCours + modifs;
+                const idN = WORKLOAD_COLS.reduce((s, c) => s + (kinds.includes('id') ? (p.columns[c]?.total?.id || 0) : 0), 0);
+                const pushN = WORKLOAD_COLS.reduce((s, c) => s + (kinds.includes('push') ? (p.columns[c]?.total?.push || 0) : 0), 0);
+                const otherN = WORKLOAD_COLS.reduce((s, c) => s + (kinds.includes('other') ? (p.columns[c]?.total?.other || 0) : 0), 0);
                 const displayName = p.mapped ? escapeHtml(p.name) : 'Sans nom';
                 const shortId = p.id && p.id !== '_unassigned'
                     ? (p.id.length > 12 ? p.id.slice(0, 8) + '…' : p.id)
                     : '—';
                 const selected = selectedPersonId === p.id ? 'ring-2 ring-blue-500' : '';
-                const dimmed = (mainTab === 'idpush' && total === 0) ? 'opacity-40' : '';
+                const dimmed = (mainTab === 'idpush' && counted === 0 && idN + pushN === 0) ? 'opacity-40' : '';
                 const nameHay = `${p.name || ''} ${p.id || ''}`.toLowerCase();
                 const searchHide = searchQuery && !nameHay.includes(searchQuery) ? 'hidden' : '';
 
@@ -365,7 +407,7 @@
                     <div class="flex items-start justify-between mb-3 gap-2">
                         <div class="min-w-0 flex-1">
                             <div class="flex items-center gap-2">
-                                <span class="${style.badge} text-white text-xs font-bold px-2 py-1 rounded flex-shrink-0">${total}</span>
+                                <span class="${style.badge} text-white text-xs font-bold px-2 py-1 rounded flex-shrink-0">${counted}</span>
                                 <span class="font-semibold text-gray-900 dark:text-white truncate ${p.mapped ? '' : 'text-amber-700 dark:text-amber-300'}">${displayName}</span>
                             </div>
                             <div class="mt-1 flex items-center gap-2 flex-wrap">
@@ -395,6 +437,11 @@
                             <div class="text-xl font-bold ${attente ? 'text-amber-600' : 'text-gray-400'}">${attente}</div>
                             <div class="text-[11px] text-gray-500">Attente</div>
                         </div>
+                    </div>
+                    <div class="mt-3 flex flex-wrap gap-1 text-[10px]">
+                        <span class="kind-id px-1.5 py-0.5 rounded font-medium">Ticket Nova ${idN}</span>
+                        <span class="kind-push px-1.5 py-0.5 rounded font-medium">Push ${pushN}</span>
+                        ${kinds.includes('other') ? `<span class="kind-other px-1.5 py-0.5 rounded font-medium">Autres ${otherN}</span>` : ''}
                     </div>
                 </div>`;
             }).join('') || '<p class="text-sm text-gray-500 col-span-full">Aucune personne sur les colonnes suivies.</p>';
@@ -635,19 +682,76 @@
             if (id === 'Live') return 'nova-live';
             if (id === 'Programmé') return 'nova-prog';
             if (id === 'Programmable') return 'nova-able';
+            if (id === 'En préparation') return 'nova-prep';
             return 'nova-unk';
+        }
+
+        function updateBoardSelectionUi() {
+            const n = boardSelection.size;
+            document.getElementById('board-sel-count').textContent = String(n);
+            document.getElementById('board-move-selection').disabled = n === 0;
+        }
+
+        function clearBoardSelection() {
+            boardSelection.clear();
+            document.querySelectorAll('.board-task-check').forEach(el => { el.checked = false; });
+            document.querySelectorAll('[data-board-card]').forEach(el => el.classList.remove('board-card-selected'));
+            updateBoardSelectionUi();
+        }
+
+        function toggleBoardTask(taskId, checked, cardEl) {
+            if (checked) boardSelection.add(taskId);
+            else boardSelection.delete(taskId);
+            if (cardEl) cardEl.classList.toggle('board-card-selected', checked);
+            updateBoardSelectionUi();
+        }
+
+        function selectColumnTasks(colId, checked) {
+            const col = (boardData?.columns || []).find(c => c.id === colId);
+            if (!col) return;
+            const tasks = (col.tasks || []).filter(t => taskMatchesSearch(t, searchQuery));
+            for (const t of tasks) {
+                if (checked) boardSelection.add(t.id);
+                else boardSelection.delete(t.id);
+            }
+            document.querySelectorAll(`[data-col-id="${CSS.escape(colId)}"] .board-task-check`).forEach(el => {
+                el.checked = checked;
+                const card = el.closest('[data-board-card]');
+                if (card) card.classList.toggle('board-card-selected', checked);
+            });
+            updateBoardSelectionUi();
+        }
+
+        function findBoardTask(taskId) {
+            for (const col of boardData?.columns || []) {
+                const t = (col.tasks || []).find(x => x.id === taskId);
+                if (t) return t;
+            }
+            return null;
         }
 
         function renderBoard() {
             const wrap = document.getElementById('nova-board');
             const cols = boardData?.columns || [];
+            const validIds = new Set();
             wrap.innerHTML = cols.map(col => {
                 const tasks = (col.tasks || []).filter(t => taskMatchesSearch(t, searchQuery));
+                tasks.forEach(t => validIds.add(t.id));
+                const colSelCount = tasks.filter(t => boardSelection.has(t.id)).length;
                 return `
-                <div class="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm ${novaColClass(col.id)} flex flex-col min-h-[200px]">
-                    <div class="px-3 py-2 border-b border-gray-100 dark:border-gray-700 flex items-center justify-between">
-                        <h3 class="font-semibold text-sm">${escapeHtml(col.name)}</h3>
-                        <span class="text-xs text-gray-500">${tasks.length}</span>
+                <div class="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm ${novaColClass(col.id)} flex flex-col min-h-[200px]" data-col-id="${escapeHtml(col.id)}">
+                    <div class="px-3 py-2 border-b border-gray-100 dark:border-gray-700 space-y-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <h3 class="font-semibold text-sm">${escapeHtml(col.name)}</h3>
+                            <span class="text-xs text-gray-500">${tasks.length}</span>
+                        </div>
+                        <div class="flex flex-wrap gap-1.5">
+                            <button type="button" class="text-[10px] px-2 py-1 rounded bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600"
+                                onclick="selectColumnTasks('${escapeHtml(col.id)}', true)">Tout sélectionner${colSelCount ? ` (${colSelCount})` : ''}</button>
+                            <button type="button" class="text-[10px] font-semibold px-2 py-1 rounded bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-40"
+                                ${tasks.length ? '' : 'disabled'}
+                                onclick="moveColumnToOkmel('${escapeHtml(col.id)}')">Colonne → OKMEL</button>
+                        </div>
                     </div>
                     <div class="p-2 space-y-2 flex-1 max-h-[70vh] overflow-y-auto">
                         ${tasks.length ? tasks.map(t => {
@@ -655,26 +759,54 @@
                                 ? 'Sans nom'
                                 : a.name
                             ).join(', ');
+                            const selected = boardSelection.has(t.id);
+                            const excluded = Boolean(t.autoExcluded);
                             return `
-                            <div class="border border-gray-200 dark:border-gray-600 rounded-md p-2.5 bg-gray-50 dark:bg-gray-900/40">
-                                <div class="flex items-start justify-between gap-2">
-                                    <p class="text-sm leading-snug text-gray-900 dark:text-white">${escapeHtml(t.title)}</p>
-                                    ${kindBadge(t.kind)}
+                            <div data-board-card data-task-id="${escapeHtml(t.id)}"
+                                class="border border-gray-200 dark:border-gray-600 rounded-md p-2.5 bg-gray-50 dark:bg-gray-900/40 ${selected ? 'board-card-selected' : ''} ${excluded ? 'board-card-excluded' : ''}">
+                                <div class="flex items-start gap-2">
+                                    <input type="checkbox" class="board-task-check mt-1" ${selected ? 'checked' : ''}
+                                        onchange="toggleBoardTask('${escapeHtml(t.id)}', this.checked, this.closest('[data-board-card]'))">
+                                    <div class="min-w-0 flex-1">
+                                        <div class="flex items-start justify-between gap-2">
+                                            <p class="text-sm leading-snug text-gray-900 dark:text-white">${escapeHtml(t.title)}</p>
+                                            ${kindBadge(t.kind)}
+                                        </div>
+                                        <div class="mt-1.5 text-[11px] text-gray-500 flex flex-wrap gap-2">
+                                            <span>${escapeHtml(assignees || '—')}</span>
+                                            <span>${escapeHtml(t.plannerColumn || '')}</span>
+                                            ${t.jBucket ? `<span class="text-amber-700 font-medium">${escapeHtml(t.jBucket)}</span>` : ''}
+                                            ${excluded ? '<span class="text-rose-600 font-semibold">EXCLUE AUTO</span>' : ''}
+                                        </div>
+                                        <button type="button"
+                                            class="mt-2 w-full text-xs font-semibold px-2 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white"
+                                            data-etag="${escapeHtml(t.etag || '')}"
+                                            onclick="moveToOkmel('${escapeHtml(t.id)}', this)">→ OKMEL</button>
+                                    </div>
                                 </div>
-                                <div class="mt-1.5 text-[11px] text-gray-500 flex flex-wrap gap-2">
-                                    <span>${escapeHtml(assignees || '—')}</span>
-                                    <span>${escapeHtml(t.plannerColumn || '')}</span>
-                                    ${t.jBucket ? `<span class="text-amber-700 font-medium">${escapeHtml(t.jBucket)}</span>` : ''}
-                                </div>
-                                <button type="button"
-                                    class="mt-2 w-full text-xs font-semibold px-2 py-1.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white"
-                                    data-etag="${escapeHtml(t.etag || '')}"
-                                    onclick="moveToOkmel('${escapeHtml(t.id)}', this)">→ OKMEL</button>
                             </div>`;
                         }).join('') : '<p class="text-xs text-gray-400 p-2">Aucun ticket</p>'}
                     </div>
                 </div>`;
             }).join('');
+            // drop selection for tickets no longer visible
+            for (const id of [...boardSelection]) {
+                if (!validIds.has(id)) boardSelection.delete(id);
+            }
+            updateBoardSelectionUi();
+        }
+
+        async function okmelBatch(tasks, source) {
+            const res = await fetch('/api/studio/tasks/okmel-batch', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ tasks, source })
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                throw new Error((data.error || 'Échec batch') + (data.hint ? '\n' + data.hint : ''));
+            }
+            return data;
         }
 
         async function moveToOkmel(taskId, btn) {
@@ -684,18 +816,15 @@
             const prev = btn.textContent;
             btn.textContent = '…';
             try {
-                const res = await fetch(`/api/studio/tasks/${encodeURIComponent(taskId)}/okmel`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ etag })
-                });
-                const data = await res.json();
-                if (!res.ok || !data.success) {
-                    alert((data.error || 'Échec') + (data.hint ? '\n' + data.hint : ''));
+                const data = await okmelBatch([{ id: taskId, etag }], 'manual');
+                if (data.failed) {
+                    const err = data.results?.find(r => !r.success);
+                    alert((err?.error || 'Échec') + (err?.hint ? '\n' + err.hint : ''));
                     btn.disabled = false;
                     btn.textContent = prev;
                     return;
                 }
+                boardSelection.delete(taskId);
                 boardData = null;
                 await loadDashboard();
                 if (mainTab === 'board') await loadBoard();
@@ -706,17 +835,131 @@
             }
         }
 
+        async function moveSelectionToOkmel() {
+            const ids = [...boardSelection];
+            if (!ids.length) return;
+            if (!confirm(`Déplacer ${ids.length} ticket(s) sélectionné(s) vers OKMEL ?`)) return;
+            const tasks = ids.map(id => {
+                const t = findBoardTask(id);
+                return { id, etag: t?.etag || null, title: t?.title };
+            });
+            const btn = document.getElementById('board-move-selection');
+            btn.disabled = true;
+            try {
+                const data = await okmelBatch(tasks, 'manual');
+                alert(`OKMEL : ${data.moved} déplacé(s), ${data.failed} échec(s)`);
+                clearBoardSelection();
+                boardData = null;
+                await loadDashboard();
+                if (mainTab === 'board') await loadBoard();
+            } catch (e) {
+                alert(e.message || 'Erreur réseau');
+                updateBoardSelectionUi();
+            }
+        }
+
+        async function moveColumnToOkmel(colId) {
+            const col = (boardData?.columns || []).find(c => c.id === colId);
+            if (!col) return;
+            const tasks = (col.tasks || []).filter(t => taskMatchesSearch(t, searchQuery));
+            if (!tasks.length) return;
+            if (!confirm(`Déplacer toute la colonne « ${col.name} » (${tasks.length}) vers OKMEL ?`)) return;
+            try {
+                const data = await okmelBatch(
+                    tasks.map(t => ({ id: t.id, etag: t.etag || null, title: t.title })),
+                    'manual'
+                );
+                alert(`Colonne ${col.name} → OKMEL : ${data.moved} ok, ${data.failed} échec(s)`);
+                clearBoardSelection();
+                boardData = null;
+                await loadDashboard();
+                if (mainTab === 'board') await loadBoard();
+            } catch (e) {
+                alert(e.message || 'Erreur réseau');
+            }
+        }
+
+        async function toggleAutoRulesPanel() {
+            const panel = document.getElementById('auto-rules-panel');
+            const open = panel.classList.toggle('hidden') === false;
+            if (open) await loadAutoRules();
+        }
+
+        async function loadAutoRules() {
+            const list = document.getElementById('auto-rules-list');
+            const meta = document.getElementById('auto-rules-meta');
+            list.innerHTML = '<p class="text-xs text-gray-400">Chargement…</p>';
+            try {
+                const res = await fetch('/api/studio/automation/rules');
+                const data = await res.json();
+                if (!res.ok || !data.success) throw new Error(data.error || 'Erreur règles');
+                autoRulesLoaded = true;
+                list.innerHTML = (data.rules || []).map(r => `
+                    <label class="flex items-center justify-between gap-3 py-1.5 border-b border-gray-100 dark:border-gray-700 last:border-0">
+                        <span class="font-medium">${escapeHtml(r.nova_status)}</span>
+                        <span class="flex items-center gap-2 text-xs text-gray-500">
+                            Auto → OKMEL
+                            <input type="checkbox" ${r.enabled ? 'checked' : ''}
+                                onchange="setAutoRule('${escapeHtml(r.nova_status)}', this.checked, this)">
+                        </span>
+                    </label>
+                `).join('') || '<p class="text-xs text-gray-400">Aucune règle</p>';
+                meta.textContent = `Planning : ${data.schedule || '—'} · Exclus : ${data.excludedCount || 0}`;
+            } catch (e) {
+                list.innerHTML = `<p class="text-xs text-red-600">${escapeHtml(e.message)}</p>`;
+                meta.textContent = '';
+            }
+        }
+
+        async function setAutoRule(status, enabled, el) {
+            try {
+                const res = await fetch(`/api/studio/automation/rules/${encodeURIComponent(status)}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ enabled })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                    if (el) el.checked = !enabled;
+                    alert(data.error || 'Échec mise à jour');
+                }
+            } catch (e) {
+                if (el) el.checked = !enabled;
+                alert(e.message || 'Erreur réseau');
+            }
+        }
+
+        async function runAutomationNow() {
+            if (!confirm('Lancer l’automation maintenant (règles activées → OKMEL) ?')) return;
+            try {
+                const res = await fetch('/api/studio/automation/run', { method: 'POST' });
+                const data = await res.json();
+                if (!res.ok || !data.success) throw new Error(data.error || 'Échec');
+                alert(`Auto : ${data.moved || 0} déplacé(s), ${data.skipped || 0} ignoré(s), ${data.excludedNew || 0} exclus (retour OKMEL)`);
+                boardData = null;
+                await loadBoard();
+                if (!document.getElementById('auto-rules-panel').classList.contains('hidden')) {
+                    await loadAutoRules();
+                }
+            } catch (e) {
+                alert(e.message || 'Erreur réseau');
+            }
+        }
+
         function updateHeaderStats() {
             const d = dashData?.dashboard;
             if (!d) return;
-            const tasks = d.tasks || [];
+            // Comptage header : Demandes + En cours + Modifs (pas Attente)
+            const tasks = (d.tasks || []).filter(t => WORKLOAD_COLS.includes(t.bucketKey));
             const idN = tasks.filter(t => t.kind === 'id').length;
             const pushN = tasks.filter(t => t.kind === 'push').length;
+            const allFocus = d.tasks || [];
             document.getElementById('stat-tickets').textContent = tasks.length;
             document.getElementById('stat-id').textContent = idN;
             document.getElementById('stat-push').textContent = pushN;
-            document.getElementById('main-count-all').textContent = tasks.length;
-            document.getElementById('main-count-idpush').textContent = idN + pushN;
+            document.getElementById('main-count-all').textContent = allFocus.length;
+            document.getElementById('main-count-idpush').textContent =
+                allFocus.filter(t => t.kind === 'id' || t.kind === 'push').length;
             document.getElementById('status-time').textContent = dashData.timestamp
                 ? new Date(dashData.timestamp).toLocaleTimeString('fr-FR')
                 : '';

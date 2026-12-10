@@ -13,6 +13,7 @@ const { startScheduler } = require('./services/slack-scheduler');
 const { generateAlerts } = require('./services/alert-generator');
 const microsoftPlanner = require('./services/microsoft-planner');
 const { StudioDashboard, buildDashboard } = require('./services/studio-dashboard');
+const { StudioAutomation, EXCLUSION_CATEGORY, EXCLUSION_LABEL } = require('./services/studio-automation');
 const adxStatus = require('./services/adx-status');
 const {
     AppUsers,
@@ -505,7 +506,9 @@ function deriveNovaStatus(card) {
     if (card.areSubdivisionsLive || isInLiveLane || hasAnyLiveSubdivision) return 'Live';
     if (card.areSubdivisionsProgrammed === true) return 'Programmé';
     if (card.isProgrammable) return 'Programmable';
-    return card.laneTitle || 'inconnu';
+    const lane = String(card.laneTitle || '');
+    if (/pr[eé]paration/i.test(lane)) return 'En préparation';
+    return lane || 'inconnu';
 }
 
 function buildTrelloCardIndex(trelloPayload) {
@@ -706,17 +709,32 @@ app.get('/api/studio/planner', requirePerm('studio_board'), async (req, res) => 
         const startTime = Date.now();
         const { planId, columns, buckets } = await loadStudioBoardWithNova();
 
-        const NOVA_ORDER = ['Live', 'Programmé', 'Programmable', 'inconnu'];
+        const NOVA_ORDER = ['Live', 'Programmé', 'Programmable', 'En préparation', 'inconnu'];
         const byNova = new Map(NOVA_ORDER.map(s => [s, []]));
+
+        let excludedIds = new Set();
+        if (process.env.DATABASE_URL) {
+            try {
+                const auto = new StudioAutomation(process.env.DATABASE_URL);
+                // Détecte retours OKMEL → exclusion + étiquette
+                await auto.detectReturns(columns);
+                excludedIds = await auto.getExcludedIds();
+            } catch (e) {
+                log('Studio', `⚠️ Automation detect: ${e.message}`);
+            }
+        }
 
         for (const col of columns) {
             for (const task of col.tasks || []) {
                 const status = task.matched ? (task.novaStatus || 'inconnu') : 'inconnu';
                 const key = byNova.has(status) ? status : 'inconnu';
+                const autoExcluded = excludedIds.has(task.id)
+                    || Boolean(task.appliedCategories?.[EXCLUSION_CATEGORY]);
                 byNova.get(key).push({
                     ...task,
                     plannerColumn: col.name,
-                    plannerColumnKey: col.key
+                    plannerColumnKey: col.key,
+                    autoExcluded
                 });
             }
         }
@@ -738,6 +756,8 @@ app.get('/api/studio/planner', requirePerm('studio_board'), async (req, res) => 
             columns: novaColumns,
             plannerColumns: columns.map(c => ({ id: c.id, name: c.name, key: c.key, count: c.tasks.length })),
             buckets,
+            exclusionCategory: EXCLUSION_CATEGORY,
+            exclusionLabel: EXCLUSION_LABEL,
             timestamp: new Date().toISOString()
         });
     } catch (error) {
@@ -754,8 +774,39 @@ app.get('/api/studio/planner', requirePerm('studio_board'), async (req, res) => 
     }
 });
 
+async function moveTasksToOkmelBatch(taskItems, source = 'manual') {
+    const results = [];
+    const auto = process.env.DATABASE_URL
+        ? new StudioAutomation(process.env.DATABASE_URL)
+        : null;
+
+    for (const item of taskItems) {
+        const taskId = item.id || item.taskId;
+        const etag = item.etag || null;
+        try {
+            const result = await microsoftPlanner.moveTaskToOkmel(taskId, etag);
+            if (auto) {
+                try { await auto.markSeen(taskId, result.title || item.title, source); } catch (_) { /* ignore */ }
+            }
+            results.push({ success: true, ...result });
+            await new Promise(r => setTimeout(r, 150));
+        } catch (e) {
+            results.push({
+                success: false,
+                taskId,
+                error: e.message,
+                code: e.code,
+                hint: e.code === 'MS_GRAPH_FORBIDDEN'
+                    ? 'Ajoute Tasks.ReadWrite.All + consent admin.'
+                    : null
+            });
+        }
+    }
+    return results;
+}
+
 /** Déplace une tâche Planner vers OKMEL (Tasks.ReadWrite.All requis). */
-app.post('/api/studio/tasks/:taskId/okmel', requireStudioAccess, async (req, res) => {
+app.post('/api/studio/tasks/:taskId/okmel', requirePerm('studio_board'), async (req, res) => {
     try {
         if (!microsoftPlanner.isConfigured()) return studioConfigError(res);
 
@@ -763,7 +814,16 @@ app.post('/api/studio/tasks/:taskId/okmel', requireStudioAccess, async (req, res
         const etag = req.body?.etag || req.headers['if-match'] || null;
         log('Studio', `→ Move OKMEL ${taskId}`);
 
-        const result = await microsoftPlanner.moveTaskToOkmel(taskId, etag);
+        const [result] = await moveTasksToOkmelBatch([{ id: taskId, etag }], 'manual');
+        if (!result.success) {
+            return res.status(result.code === 'MS_GRAPH_FORBIDDEN' ? 403 : 500).json({
+                success: false,
+                error: result.error,
+                code: result.code || 'STUDIO_MOVE_ERROR',
+                hint: result.hint,
+                timestamp: new Date().toISOString()
+            });
+        }
         log('Studio', `✅ ${taskId} → OKMEL`);
 
         res.json({
@@ -773,23 +833,143 @@ app.post('/api/studio/tasks/:taskId/okmel', requireStudioAccess, async (req, res
         });
     } catch (error) {
         log('Studio', `❌ Move OKMEL: ${error.message}`);
-        const status = error.status && error.status >= 400 && error.status < 600
-            ? error.status
-            : 500;
-        const hint = error.code === 'MS_GRAPH_FORBIDDEN'
-            ? 'Ajoute la permission Application Tasks.ReadWrite.All + consent admin Entra.'
-            : (error.code === 'MS_ETAG_MISMATCH'
-                ? 'La tâche a changé depuis le chargement — actualise puis réessaie.'
-                : null);
-        res.status(status).json({
+        res.status(500).json({
             success: false,
             error: error.message,
             code: error.code || 'STUDIO_MOVE_ERROR',
-            hint,
             timestamp: new Date().toISOString()
         });
     }
 });
+
+/** Batch → OKMEL (sélection ou colonne entière). */
+app.post('/api/studio/tasks/okmel-batch', requirePerm('studio_board'), async (req, res) => {
+    try {
+        if (!microsoftPlanner.isConfigured()) return studioConfigError(res);
+        const tasks = Array.isArray(req.body?.tasks) ? req.body.tasks : [];
+        if (!tasks.length) {
+            return res.status(400).json({ success: false, error: 'Aucune tâche', code: 'VALIDATION' });
+        }
+        if (tasks.length > 80) {
+            return res.status(400).json({ success: false, error: 'Max 80 tâches par lot', code: 'VALIDATION' });
+        }
+        const source = req.body?.source || 'manual';
+        log('Studio', `→ Batch OKMEL (${tasks.length}) source=${source}`);
+        const results = await moveTasksToOkmelBatch(tasks, source);
+        const moved = results.filter(r => r.success).length;
+        const failed = results.length - moved;
+        res.json({
+            success: failed === 0,
+            moved,
+            failed,
+            results,
+            timestamp: new Date().toISOString()
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+/** Règles auto Nova → OKMEL */
+app.get('/api/studio/automation/rules', requirePerm('studio_board'), async (req, res) => {
+    try {
+        if (!process.env.DATABASE_URL) {
+            return res.status(503).json({ success: false, error: 'DATABASE_URL manquante' });
+        }
+        const auto = new StudioAutomation(process.env.DATABASE_URL);
+        const rules = await auto.listRules();
+        const excluded = await auto.listExcluded();
+        res.json({
+            success: true,
+            rules,
+            excludedCount: excluded.length,
+            schedule: '0 8,13,18 * * * (Europe/Paris)',
+            exclusionLabel: EXCLUSION_LABEL,
+            timestamp: new Date().toISOString()
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+app.patch('/api/studio/automation/rules/:status', requirePerm('studio_board'), async (req, res) => {
+    try {
+        if (!process.env.DATABASE_URL) {
+            return res.status(503).json({ success: false, error: 'DATABASE_URL manquante' });
+        }
+        const auto = new StudioAutomation(process.env.DATABASE_URL);
+        const rule = await auto.updateRule(
+            decodeURIComponent(req.params.status),
+            req.body?.enabled
+        );
+        res.json({ success: true, rule });
+    } catch (error) {
+        const status = error.code === 'NOT_FOUND' ? 404 : 500;
+        res.status(status).json({ success: false, error: error.message });
+    }
+});
+
+app.post('/api/studio/automation/run', requirePerm('studio_board'), async (req, res) => {
+    try {
+        const result = await runStudioAutomation();
+        res.json({ success: true, ...result, timestamp: new Date().toISOString() });
+    } catch (error) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+});
+
+async function runStudioAutomation() {
+    if (!microsoftPlanner.isConfigured()) {
+        const err = new Error('Microsoft Planner non configuré');
+        err.code = 'MS_CONFIG_MISSING';
+        throw err;
+    }
+    if (!process.env.DATABASE_URL) {
+        const err = new Error('DATABASE_URL manquante');
+        err.code = 'NO_DB';
+        throw err;
+    }
+
+    const auto = new StudioAutomation(process.env.DATABASE_URL);
+    try {
+        await microsoftPlanner.ensureExclusionCategoryLabel(EXCLUSION_LABEL, EXCLUSION_CATEGORY);
+    } catch (e) {
+        log('StudioAuto', `⚠️ Label catégorie: ${e.message}`);
+    }
+
+    log('StudioAuto', '→ Exécution règles Nova → OKMEL');
+    const { columns } = await loadStudioBoardWithNova();
+    const newlyExcluded = await auto.detectReturns(columns);
+
+    const flat = [];
+    for (const col of columns) {
+        if (col.key === 'okmel' || /okmel/i.test(col.name || '')) continue;
+        for (const task of col.tasks || []) {
+            flat.push(task);
+        }
+    }
+
+    const result = await auto.runAutomation(flat);
+    log('StudioAuto', `✅ moved=${result.moved} skipped=${result.skipped} excludedNew=${newlyExcluded.length} errors=${result.errors.length}`);
+    return {
+        ...result,
+        excludedNew: newlyExcluded.length,
+        excludedIds: newlyExcluded.map(t => t.id)
+    };
+}
+
+function startStudioAutomationScheduler() {
+    if (!process.env.DATABASE_URL || !microsoftPlanner.isConfigured()) {
+        log('StudioAuto', '⚠️ Scheduler auto désactivé (DB ou Planner manquant)');
+        return;
+    }
+    // 8h, 13h, 18h Europe/Paris
+    cron.schedule('0 8,13,18 * * *', () => {
+        log('StudioAuto', '🕐 Cron 3×/jour — lancement');
+        runStudioAutomation().catch(e => log('StudioAuto', `❌ ${e.message}`));
+    }, { timezone: 'Europe/Paris' });
+    log('StudioAuto', '✅ Scheduler auto OKMEL — 8h / 13h / 18h (Paris)');
+}
 
 app.get('/studio', (req, res) => {
     res.sendFile(path.join(__dirname, 'public', 'studio.html'));
@@ -2433,4 +2613,7 @@ app.listen(PORT, async () => {
 
     // Surveillance ADX /status toutes les minutes 7h-21h Paris
     adxStatus.startAdxStatusScheduler();
+
+    // Auto Nova → OKMEL 3×/jour
+    startStudioAutomationScheduler();
 });

@@ -5,6 +5,8 @@
 const { Client } = require('pg');
 
 const FOCUS_COLUMNS = ['demandes', 'attente', 'en_cours', 'modifications'];
+/** Colonnes comptées pour charge / ID / PUSH / Autres (Attente exclue). */
+const WORKLOAD_COLUMNS = ['demandes', 'en_cours', 'modifications'];
 const KINDS = ['id', 'push', 'other'];
 const J_FOCUS = ['J0', 'J1', 'J2'];
 
@@ -16,8 +18,8 @@ const COLUMN_LABELS = {
 };
 
 const KIND_LABELS = {
-    id: '[ID]',
-    push: '[PUSH]',
+    id: 'Ticket Nova',
+    push: 'Push',
     other: 'Autres'
 };
 
@@ -150,22 +152,17 @@ function buildDashboard(board) {
 
     const people = [...peopleMap.values()]
         .map(p => {
-            const workload =
-                (p.columns.demandes?.total?.total || 0) +
-                (p.columns.attente?.total?.total || 0) +
-                (p.columns.en_cours?.total?.total || 0) +
-                (p.columns.modifications?.total?.total || 0);
-            const idWorkload =
-                (p.columns.demandes?.total?.id || 0) +
-                (p.columns.attente?.total?.id || 0) +
-                (p.columns.en_cours?.total?.id || 0) +
-                (p.columns.modifications?.total?.id || 0);
-            const pushWorkload =
-                (p.columns.demandes?.total?.push || 0) +
-                (p.columns.attente?.total?.push || 0) +
-                (p.columns.en_cours?.total?.push || 0) +
-                (p.columns.modifications?.total?.push || 0);
-            return { ...p, workload, idWorkload, pushWorkload };
+            let workload = 0;
+            let idWorkload = 0;
+            let pushWorkload = 0;
+            let otherWorkload = 0;
+            for (const col of WORKLOAD_COLUMNS) {
+                workload += p.columns[col]?.total?.total || 0;
+                idWorkload += p.columns[col]?.total?.id || 0;
+                pushWorkload += p.columns[col]?.total?.push || 0;
+                otherWorkload += p.columns[col]?.total?.other || 0;
+            }
+            return { ...p, workload, idWorkload, pushWorkload, otherWorkload };
         })
         .sort((a, b) => b.workload - a.workload || String(a.name).localeCompare(String(b.name), 'fr'));
 
@@ -463,6 +460,7 @@ module.exports = {
     StudioDashboard,
     buildDashboard,
     FOCUS_COLUMNS,
+    WORKLOAD_COLUMNS,
     KINDS,
     J_FOCUS,
     COLUMN_LABELS,
