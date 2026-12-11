@@ -971,6 +971,40 @@ function startStudioAutomationScheduler() {
     log('StudioAuto', '✅ Scheduler auto OKMEL — 8h / 13h / 18h (Paris)');
 }
 
+/**
+ * Snapshot Planner horaire : met à jour bucket_entered_at / metrics
+ * sans Trello (léger) — détecte les changements de colonne même sans ouvrir Studio.
+ */
+async function runStudioSnapshot() {
+    if (!microsoftPlanner.isConfigured()) return;
+    if (!process.env.DATABASE_URL) return;
+
+    const start = Date.now();
+    log('StudioSnap', '→ Snapshot horaire Planner');
+    await hydrateStudioAssigneeNames();
+    const board = await microsoftPlanner.getBoard();
+    const dashboard = buildDashboard(board);
+    const studioDb = new StudioDashboard(process.env.DATABASE_URL);
+    await studioDb.persist(board, dashboard);
+    log(
+        'StudioSnap',
+        `✅ ${dashboard.focusTaskCount} tickets focus / ${Date.now() - start}ms`
+    );
+}
+
+function startStudioSnapshotScheduler() {
+    if (!process.env.DATABASE_URL || !microsoftPlanner.isConfigured()) {
+        log('StudioSnap', '⚠️ Scheduler snapshot désactivé (DB ou Planner manquant)');
+        return;
+    }
+    // Toutes les heures 7h–21h Paris
+    cron.schedule('0 7-21 * * *', () => {
+        log('StudioSnap', '🕐 Cron horaire');
+        runStudioSnapshot().catch(e => log('StudioSnap', `❌ ${e.message}`));
+    }, { timezone: 'Europe/Paris' });
+    log('StudioSnap', '✅ Snapshot Studio — chaque heure 7h–21h (Paris)');
+}
+
 app.get('/studio', (req, res) => {
     res.sendFile(path.join(__dirname, 'public', 'studio.html'));
 });
@@ -2616,4 +2650,7 @@ app.listen(PORT, async () => {
 
     // Auto Nova → OKMEL 3×/jour
     startStudioAutomationScheduler();
+
+    // Snapshot Studio (temps en colonne) chaque heure 7–21h
+    startStudioSnapshotScheduler();
 });
