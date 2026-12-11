@@ -40,8 +40,13 @@ CREATE TABLE IF NOT EXISTS studio_task_snapshots (
     etag TEXT,
     snapshot_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    bucket_entered_at TIMESTAMPTZ,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE studio_task_snapshots ADD COLUMN IF NOT EXISTS bucket_entered_at TIMESTAMPTZ;
+UPDATE studio_task_snapshots
+    SET bucket_entered_at = COALESCE(bucket_entered_at, first_seen_at, snapshot_at)
+    WHERE bucket_entered_at IS NULL;
 CREATE TABLE IF NOT EXISTS studio_metrics_history (
     id BIGSERIAL PRIMARY KEY,
     snapshot_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -309,13 +314,16 @@ class StudioDashboard {
             await this.client.query('BEGIN');
 
             for (const task of allTasks) {
+                const enteredFallback = task.createdDateTime
+                    ? new Date(task.createdDateTime)
+                    : snapshotAt;
                 await this.client.query(
                     `INSERT INTO studio_task_snapshots (
                         task_id, title, bucket_id, bucket_name, bucket_key,
                         kind, j_bucket, due_date_time, assignee_ids, assignee_names,
-                        nova_id, percent_complete, etag, snapshot_at, updated_at
+                        nova_id, percent_complete, etag, snapshot_at, bucket_entered_at, updated_at
                     ) VALUES (
-                        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14
+                        $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$14
                     )
                     ON CONFLICT (task_id) DO UPDATE SET
                         title = EXCLUDED.title,
@@ -331,6 +339,12 @@ class StudioDashboard {
                         percent_complete = EXCLUDED.percent_complete,
                         etag = EXCLUDED.etag,
                         snapshot_at = EXCLUDED.snapshot_at,
+                        bucket_entered_at = CASE
+                            WHEN studio_task_snapshots.bucket_id IS DISTINCT FROM EXCLUDED.bucket_id
+                              OR studio_task_snapshots.bucket_key IS DISTINCT FROM EXCLUDED.bucket_key
+                            THEN EXCLUDED.snapshot_at
+                            ELSE COALESCE(studio_task_snapshots.bucket_entered_at, EXCLUDED.bucket_entered_at)
+                        END,
                         updated_at = EXCLUDED.updated_at`,
                     [
                         task.id,
@@ -346,9 +360,29 @@ class StudioDashboard {
                         task.novaId || null,
                         task.percentComplete ?? null,
                         task.etag || null,
-                        snapshotAt
+                        snapshotAt,
+                        enteredFallback
                     ]
                 );
+            }
+
+            // Enrichit les tasks en mémoire avec le temps d’entrée en colonne
+            if (allTasks.length) {
+                const { rows: enteredRows } = await this.client.query(
+                    `SELECT task_id, bucket_entered_at
+                     FROM studio_task_snapshots
+                     WHERE task_id = ANY($1::varchar[])`,
+                    [allTasks.map(t => t.id)]
+                );
+                const enteredMap = new Map(
+                    enteredRows.map(r => [r.task_id, r.bucket_entered_at])
+                );
+                for (const task of allTasks) {
+                    const at = enteredMap.get(task.id);
+                    task.bucketEnteredAt = at
+                        ? new Date(at).toISOString()
+                        : (task.createdDateTime || null);
+                }
             }
 
             const metricRows = [];

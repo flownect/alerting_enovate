@@ -642,12 +642,12 @@
             return `<span class="inline-flex px-1.5 py-0.5 rounded text-[10px] font-medium ${cls}">${escapeHtml(status)}</span>`;
         }
 
-        /** Âge depuis création : « 5h », « 1j 3h », « 12j »… */
-        function formatTicketAge(createdDateTime) {
-            if (!createdDateTime) return null;
-            const created = new Date(createdDateTime);
-            if (Number.isNaN(created.getTime())) return null;
-            const ms = Date.now() - created.getTime();
+        /** Durée depuis une date : « 5h », « 1j 3h », « 12j »… */
+        function formatTicketAge(fromDateTime) {
+            if (!fromDateTime) return null;
+            const from = new Date(fromDateTime);
+            if (Number.isNaN(from.getTime())) return null;
+            const ms = Date.now() - from.getTime();
             if (ms < 0) return { label: '0h', hours: 0, days: 0 };
             const totalHours = Math.floor(ms / 3600000);
             const days = Math.floor(totalHours / 24);
@@ -674,7 +674,24 @@
             const exact = createdDateTime
                 ? new Date(createdDateTime).toLocaleString('fr-FR')
                 : '';
-            return `<span class="inline-flex items-center px-2.5 py-1 rounded-md text-sm font-extrabold tracking-wide ${cls}" title="Créé le ${escapeHtml(exact)}">⏱ ${escapeHtml(age.label)}</span>`;
+            return `<span class="inline-flex items-center px-2.5 py-1 rounded-md text-sm font-extrabold tracking-wide ${cls}" title="Depuis création · ${escapeHtml(exact)}">⏱ ${escapeHtml(age.label)}</span>`;
+        }
+
+        function columnAgeBadgeHtml(bucketEnteredAt, bucketLabel) {
+            const age = formatTicketAge(bucketEnteredAt);
+            if (!age) {
+                return `<span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-100 text-slate-500 dark:bg-slate-700 dark:text-slate-300" title="Temps en colonne inconnu">Col. —</span>`;
+            }
+            let cls = 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200';
+            if (age.days >= 7) cls = 'bg-indigo-700 text-white';
+            else if (age.days >= 2) cls = 'bg-indigo-500 text-white';
+            else if (age.days >= 1) cls = 'bg-sky-500 text-white';
+            else if (age.hours >= 8) cls = 'bg-sky-200 text-sky-900 dark:bg-sky-800 dark:text-sky-100';
+            const exact = bucketEnteredAt
+                ? new Date(bucketEnteredAt).toLocaleString('fr-FR')
+                : '';
+            const col = bucketLabel || 'colonne';
+            return `<span class="inline-flex items-center px-2.5 py-1 rounded-md text-sm font-extrabold tracking-wide ${cls}" title="Dans ${escapeHtml(col)} depuis ${escapeHtml(exact)}">📂 ${escapeHtml(age.label)}</span>`;
         }
 
         function ticketCardHtml(t) {
@@ -693,6 +710,11 @@
                 ? `<a href="https://nova.e-novate.fr/trader/edition-campagne?id=${encodeURIComponent(t.novaId)}" target="_blank" class="text-blue-600 hover:text-blue-800 text-xs font-medium">Nova</a>`
                 : '';
             const ageBadge = ageBadgeHtml(t.createdDateTime);
+            const colLabel = COL_LABELS[t.bucketKey] || t.bucketName || 'colonne';
+            const colAgeBadge = columnAgeBadgeHtml(
+                t.bucketEnteredAt || t.createdDateTime,
+                colLabel
+            );
 
             return `
             <div class="bg-white dark:bg-gray-800 rounded-lg shadow ticket-card kind-border-${escapeHtml(t.kind || 'other')} overflow-hidden text-sm">
@@ -701,12 +723,7 @@
                         ${ageBadge || '<span class="text-xs text-gray-400">Âge inconnu</span>'}
                         <div class="flex items-center gap-2 flex-shrink-0">
                             ${novaLink}
-                            <button type="button"
-                                class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-2.5 py-1 rounded"
-                                data-etag="${escapeHtml(t.etag || '')}"
-                                onclick="moveToOkmel('${escapeHtml(t.id)}', this)">
-                                → OKMEL
-                            </button>
+                            ${colAgeBadge}
                         </div>
                     </div>
                     <div class="flex items-start justify-between gap-2">
