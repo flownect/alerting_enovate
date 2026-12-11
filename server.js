@@ -997,12 +997,12 @@ function startStudioSnapshotScheduler() {
         log('StudioSnap', '⚠️ Scheduler snapshot désactivé (DB ou Planner manquant)');
         return;
     }
-    // Toutes les heures 7h–21h Paris
-    cron.schedule('0 7-21 * * *', () => {
+    // Toutes les heures 8h–19h Paris
+    cron.schedule('0 8-19 * * *', () => {
         log('StudioSnap', '🕐 Cron horaire');
         runStudioSnapshot().catch(e => log('StudioSnap', `❌ ${e.message}`));
     }, { timezone: 'Europe/Paris' });
-    log('StudioSnap', '✅ Snapshot Studio — chaque heure 7h–21h (Paris)');
+    log('StudioSnap', '✅ Snapshot Studio — chaque heure 8h–19h (Paris)');
 }
 
 app.get('/studio', (req, res) => {
@@ -2651,6 +2651,6 @@ app.listen(PORT, async () => {
     // Auto Nova → OKMEL 3×/jour
     startStudioAutomationScheduler();
 
-    // Snapshot Studio (temps en colonne) chaque heure 7–21h
+    // Snapshot Studio (temps en colonne) chaque heure 8–19h
     startStudioSnapshotScheduler();
 });
