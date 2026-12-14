@@ -586,9 +586,12 @@ async function loadStudioBoardWithNova() {
         tasks: col.tasks.map(task => {
             const novaId = task.novaId || extractNovaIdFromTitle(task.title);
             const card = novaId ? byId.get(String(novaId)) : null;
+            // campaignId = id Nova réel pour /edition-campagne (hex), pas le display [44244]
+            const campaignId = card?.campaignId || card?.id || null;
             return {
                 ...task,
                 novaId: novaId || null,
+                campaignId: campaignId ? String(campaignId) : null,
                 novaStatus: deriveNovaStatus(card),
                 matched: !!card
             };

@@ -706,8 +706,9 @@
             const j = t.jBucket
                 ? `<span class="bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 text-[10px] font-bold px-1.5 py-0.5 rounded">${escapeHtml(t.jBucket)}</span>`
                 : '';
-            const novaLink = t.novaId
-                ? `<a href="https://nova.e-novate.fr/trader/edition-campagne?id=${encodeURIComponent(t.novaId)}" target="_blank" class="text-blue-600 hover:text-blue-800 text-xs font-medium">Nova</a>`
+            const novaHrefId = t.campaignId || null;
+            const novaLink = novaHrefId
+                ? `<a href="https://nova.e-novate.fr/trader/edition-campagne?id=${encodeURIComponent(novaHrefId)}" target="_blank" class="text-blue-600 hover:text-blue-800 text-xs font-medium">Nova</a>`
                 : '';
             const ageBadge = ageBadgeHtml(t.createdDateTime);
             const colLabel = COL_LABELS[t.bucketKey] || t.bucketName || 'colonne';
