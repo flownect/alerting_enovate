@@ -294,10 +294,15 @@ function normalizeBucketKey(name) {
         .replace(/[\u0300-\u036f]/g, '')
         .trim();
     if (!n) return null;
+    // Archives / terminés : hors colonnes Studio actives
+    if (n.includes('ARCHIVE') || n.includes('TERMINE') || n.includes('STAND-BY') || n.includes('STAND BY')) {
+        return null;
+    }
     if (n.includes('MODIFICATION')) return 'modifications';
     if (n.includes('EN COURS')) return 'en_cours';
     if (n.includes('ATTENTE') && n.includes('VALID')) return 'attente';
-    if (n === 'DEMANDES' || (n.includes('DEMANDE') && !n.includes('ATTENTE'))) return 'demandes';
+    // Uniquement la vraie colonne DEMANDES (pas « DEMANDES ARCHIVEES »)
+    if (n === 'DEMANDES' || (n.startsWith('DEMANDE') && !n.includes('ATTENTE'))) return 'demandes';
     if (n.includes('OKMEL')) return 'okmel';
     return null;
 }
